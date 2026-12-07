@@ -153,6 +153,16 @@ impl YieldDistributor {
         amount
     }
 
+    /// Changes how long holders have to claim before `reclaim` is allowed.
+    /// Applies to existing balances too, measured from their last credit.
+    /// Admin only.
+    pub fn set_claim_window(env: Env, claim_window_secs: u64) {
+        storage::admin(&env).require_auth();
+        storage::set_claim_window_secs(&env, claim_window_secs);
+        storage::extend_instance(&env);
+        events::claim_window_changed(&env, claim_window_secs);
+    }
+
     /// Proposes `new_admin` as the successor. The current admin stays in place
     /// until the proposed account calls `accept_admin`.
     pub fn propose_admin(env: Env, new_admin: Address) {

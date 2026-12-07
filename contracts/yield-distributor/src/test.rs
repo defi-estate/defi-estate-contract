@@ -579,3 +579,25 @@ fn accept_admin_without_proposal_fails() {
         Err(Ok(err(Error::NoPendingAdmin)))
     );
 }
+
+#[test]
+fn set_claim_window_changes_reclaim_deadline() {
+    let s = setup();
+    let alice = Address::generate(&s.env);
+    whitelist(&s, &alice);
+    s.client.distribute(&map![&s.env, (alice.clone(), 100i128)]);
+
+    s.client.set_claim_window(&10);
+    assert_eq!(s.client.claim_window_secs(), 10);
+
+    s.env.ledger().set_timestamp(s.env.ledger().timestamp() + 10);
+    assert_eq!(s.client.reclaim(&alice), 100);
+}
+
+#[test]
+#[should_panic]
+fn set_claim_window_requires_admin_auth() {
+    let s = setup();
+    s.env.mock_auths(&[]);
+    s.client.set_claim_window(&10);
+}
