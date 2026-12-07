@@ -19,6 +19,20 @@ struct Setup<'a> {
     client: YieldDistributorClient<'a>,
 }
 
+/// Registers a property token with test metadata and returns its address.
+fn register_share_token(env: &Env, admin: &Address) -> Address {
+    env.register(
+        PropertyToken,
+        (
+            admin.clone(),
+            String::from_str(env, "prop-001"),
+            String::from_str(env, "Lekki Garden Shares"),
+            String::from_str(env, "LKGS"),
+            1_000_000i128,
+        ),
+    )
+}
+
 fn setup() -> Setup<'static> {
     let env = Env::default();
     env.mock_all_auths();
@@ -28,7 +42,7 @@ fn setup() -> Setup<'static> {
     StellarAssetClient::new(&env, &sac.address()).mint(&admin, &1_000_000);
     let usdc = TokenClient::new(&env, &sac.address());
 
-    let share_token_id = env.register(PropertyToken, (admin.clone(),));
+    let share_token_id = register_share_token(&env, &admin);
     let share_token = PropertyTokenClient::new(&env, &share_token_id);
     let id = env.register(
         YieldDistributor,
@@ -230,7 +244,7 @@ fn distribute_requires_admin_auth() {
     let env = Env::default();
     let admin = Address::generate(&env);
     let sac = env.register_stellar_asset_contract_v2(admin.clone());
-    let share_token_id = env.register(PropertyToken, (admin.clone(),));
+    let share_token_id = register_share_token(&env, &admin);
     let id = env.register(
         YieldDistributor,
         (admin, sac.address(), share_token_id, CLAIM_WINDOW_SECS),
@@ -336,7 +350,7 @@ fn upgrade_requires_admin_auth() {
     let env = Env::default();
     let admin = Address::generate(&env);
     let sac = env.register_stellar_asset_contract_v2(admin.clone());
-    let share_token_id = env.register(PropertyToken, (admin.clone(),));
+    let share_token_id = register_share_token(&env, &admin);
     let id = env.register(
         YieldDistributor,
         (admin, sac.address(), share_token_id, CLAIM_WINDOW_SECS),
@@ -531,7 +545,7 @@ fn reclaim_requires_admin_auth() {
     let env = Env::default();
     let admin = Address::generate(&env);
     let sac = env.register_stellar_asset_contract_v2(admin.clone());
-    let share_token_id = env.register(PropertyToken, (admin.clone(),));
+    let share_token_id = register_share_token(&env, &admin);
     let id = env.register(
         YieldDistributor,
         (admin, sac.address(), share_token_id, CLAIM_WINDOW_SECS),
