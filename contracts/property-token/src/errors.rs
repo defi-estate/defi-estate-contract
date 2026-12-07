@@ -14,4 +14,5 @@ pub enum Error {
     AccountFrozen = 8,
     InsufficientAllowance = 9,
     NoPendingAdmin = 10,
+    InvalidExpiration = 11,
 }

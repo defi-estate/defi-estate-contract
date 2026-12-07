@@ -186,6 +186,10 @@ impl PropertyToken {
         if amount < 0 {
             panic_with_error!(&env, Error::InvalidAmount);
         }
+        // SEP-41: a non-zero allowance must not already be expired.
+        if amount > 0 && expiration_ledger < env.ledger().sequence() {
+            panic_with_error!(&env, Error::InvalidExpiration);
+        }
         storage::approve(&env, &from, &spender, amount, expiration_ledger);
         events::approve(&env, from, spender, amount, expiration_ledger);
     }

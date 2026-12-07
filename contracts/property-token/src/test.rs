@@ -707,3 +707,29 @@ fn accept_admin_without_proposal_fails() {
         Err(Ok(err(Error::NoPendingAdmin)))
     );
 }
+
+#[test]
+fn approve_with_past_expiration_fails() {
+    let s = setup();
+    let alice = investor(&s);
+    let bob = investor(&s);
+    s.env.ledger().set_sequence_number(100);
+    assert_eq!(
+        s.client.try_approve(&alice, &bob, &10, &99),
+        Err(Ok(err(Error::InvalidExpiration)))
+    );
+    // Revoking (amount 0) is allowed with any expiration.
+    s.client.approve(&alice, &bob, &0, &0);
+    assert_eq!(s.client.allowance(&alice, &bob), 0);
+}
+
+#[test]
+fn approve_rejects_negative_amount() {
+    let s = setup();
+    let alice = investor(&s);
+    let bob = investor(&s);
+    assert_eq!(
+        s.client.try_approve(&alice, &bob, &-1, &1_000),
+        Err(Ok(err(Error::InvalidAmount)))
+    );
+}
