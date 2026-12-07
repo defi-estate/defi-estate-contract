@@ -2,19 +2,47 @@
 
 [![Contracts CI](https://github.com/defi-estate/defi-estate-contract/actions/workflows/contracts-ci.yml/badge.svg)](https://github.com/defi-estate/defi-estate-contract/actions/workflows/contracts-ci.yml)
 
-Soroban smart contracts for [defi-estate](https://github.com/defi-estate), a real estate tokenization and rental yield platform on Stellar. One `property-token` and one `yield-distributor` are deployed per property.
+Soroban smart contracts for [defi-estate](https://github.com/defi-estate), a real estate tokenization and rental yield platform on Stellar. Each property is split into whole-number shares held by KYC-reviewed investors, and rental income is paid out to those holders in a stablecoin such as USDC.
+
+## Contracts
 
 | Crate | Purpose |
 | --- | --- |
-| `contracts/property-token` | capped, whitelist-gated share token for one property (0 decimals) |
-| `contracts/yield-distributor` | holds rental income in a payout asset (for example USDC) and lets holders claim it |
+| [`contracts/property-factory`](contracts/property-factory) | deploys a token and a distributor for each property in one call and keeps an on-chain registry of every property |
+| [`contracts/property-token`](contracts/property-token) | capped, whitelist-gated share token for one property (0 decimals, SEP-41 compatible) |
+| [`contracts/yield-distributor`](contracts/yield-distributor) | holds rental income in a payout asset and lets holders claim their share |
 
-Full interface, errors and signing model: [docs/contracts.md](docs/contracts.md).
+Full interface, errors, events and storage layout: [docs/contracts.md](docs/contracts.md).
 
-## Related repositories
+## How it fits together
 
-- [defi-estate-frontend](https://github.com/defi-estate/defi-estate-frontend): Next.js webapp
-- [defi-estate-backend](https://github.com/defi-estate/defi-estate-backend): Elysia API, holds the admin key that whitelists, mints and distributes
+```
+                 admin key (held by defi-estate-backend)
+                                │
+             create_property    │   whitelist · mint · distribute · reclaim
+      ┌─────────────────────────┼──────────────────────────────┐
+      ▼                         ▼                              ▼
+┌──────────────────┐  deploys  ┌────────────────┐  is_whitelisted  ┌───────────────────┐
+│ property-factory │ ────────▶ │ property-token │ ◀─────────────── │ yield-distributor │
+│   (registry)     │ ────────────────────────────────────────────▶ │  (payout asset)   │
+└──────────────────┘  deploys  └────────────────┘                  └───────────────────┘
+                                        ▲                                   ▲
+                                        │ transfer · approve                │ claim · claim_to
+                                        └──────── investor wallets ─────────┘
+                                             (defi-estate-frontend)
+```
+
+- **Admin actions** (whitelisting, minting, distributing, freezing, recovery, upgrades) are signed by the API in [defi-estate-backend](https://github.com/defi-estate/defi-estate-backend), which holds the admin key.
+- **Investor actions** (transfers, approvals, claims) are signed with a Stellar wallet in [defi-estate-frontend](https://github.com/defi-estate/defi-estate-frontend).
+- **Payout amounts** are computed off-chain by the API from a balance snapshot and passed to `distribute`, so share transfers stay cheap and carry no reward bookkeeping.
+
+## Key rules
+
+- **Shares** are capped at `max_supply`, can only be held by whitelisted accounts, and can be limited per holder (`set_max_per_holder`). The admin can pause the token, freeze a single account, or `recover` shares to a new address for an investor who lost their wallet.
+- **Distributions** credit at most **16 recipients per call** (`MAX_ALLOCATIONS`), which keeps each transaction inside Soroban's ledger-entry limits. The API splits larger payouts into several calls; each call is a round with an on-chain `RoundInfo` audit record.
+- **Unclaimed yield** can be returned to the admin with `reclaim` once the claim window (`claim_window_secs`) has passed since the holder's last credit.
+- **Admin changes** are two-step (`propose_admin` then `accept_admin`) on every contract, and every contract can be upgraded in place by its admin.
+- **Storage** stays alive for about 30 days per touch; anyone can call the permissionless `bump(accounts)` to extend it. See [TTL bumps](docs/contracts.md#ttl-bumps).
 
 ## Requirements
 
