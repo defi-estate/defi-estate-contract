@@ -70,7 +70,7 @@ impl PropertyToken {
             Some(limit) => env.storage().instance().set(&DataKey::MaxPerHolder, limit),
             None => env.storage().instance().remove(&DataKey::MaxPerHolder),
         }
-        events::max_per_holder_updated(&env, max_per_holder);
+        events::max_per_holder_changed(&env, max_per_holder);
     }
 
     /// Freezes a single account: it can neither send nor receive shares.
