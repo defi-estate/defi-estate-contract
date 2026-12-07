@@ -1,121 +1,121 @@
 //! Property-based tests for the yield-distributor contract.
 //!
-//! These tests generate random sequences of `distribute` and `claim`
-//! operations and assert the core accounting invariant:
+//! Random sequences of `distribute`, `claim` and `reclaim` calls are run
+//! against the real contract, a property token and a Stellar Asset Contract,
+//! and after every step the accounting invariant must hold:
 //!
 //! ```text
-//! contract payout balance == total_distributed - total_claimed
+//! payout balance held == total_distributed - total_claimed - total_reclaimed
+//!                     == sum of claimable(holder)
 //! ```
 //!
 //! Case counts and sequence lengths are kept modest so the suite finishes
-//! well under 60 seconds in CI. On failure, proptest shrinks the input to a
-//! minimal reproducing sequence and prints it.
+//! quickly in CI. On failure, proptest shrinks the input to a minimal
+//! reproducing sequence and prints it.
 
 extern crate std;
 
 use proptest::prelude::*;
+use property_token::{PropertyToken, PropertyTokenClient};
+use soroban_sdk::testutils::{Address as _, Ledger as _};
+use soroban_sdk::token::{StellarAssetClient, TokenClient};
+use soroban_sdk::{Address, Env, Map, String};
 use std::vec::Vec;
 
-/// A single operation in a random sequence.
+use crate::{YieldDistributor, YieldDistributorClient};
+
+const NUM_HOLDERS: usize = 4;
+const CLAIM_WINDOW_SECS: u64 = 1_000;
+
 #[derive(Clone, Debug)]
 enum Op {
-    /// Distribute `amount` into the contract.
-    Distribute { amount: u64 },
-    /// Claim `amount` from the contract.
-    Claim { amount: u64 },
+    /// Credit `amounts[i]` to holder `i`; zero amounts are left out.
+    Distribute { amounts: [i128; NUM_HOLDERS] },
+    Claim { holder: usize },
+    /// Let the claim window lapse, then reclaim `holder`'s balance.
+    Reclaim { holder: usize },
 }
 
-/// Minimal in-memory model of the yield-distributor accounting.
-///
-/// This mirrors the contract's bookkeeping so the invariant can be checked
-/// without depending on the full contract harness.
-#[derive(Default, Debug)]
-struct Model {
-    total_distributed: u64,
-    total_claimed: u64,
-    payout_balance: u64,
-}
-
-impl Model {
-    fn distribute(&mut self, amount: u64) {
-        self.total_distributed = self.total_distributed.saturating_add(amount);
-        self.payout_balance = self.payout_balance.saturating_add(amount);
-    }
-
-    /// Attempt to claim `amount`. Claims are capped at the available payout
-    /// balance, matching the contract's behavior of never paying out more
-    /// than it holds.
-    fn claim(&mut self, amount: u64) {
-        let paid = amount.min(self.payout_balance);
-        self.total_claimed = self.total_claimed.saturating_add(paid);
-        self.payout_balance -= paid;
-    }
-
-    fn invariant_holds(&self) -> bool {
-        self.payout_balance == self.total_distributed - self.total_claimed
-    }
-}
-
-/// Strategy producing a bounded random sequence of distribute/claim ops.
-fn op_sequence() -> impl Strategy<Value = Vec<Op>> {
-    // Keep amounts small and sequences short to bound runtime.
-    let distribute = (0u64..=1_000).prop_map(|amount| Op::Distribute { amount });
-    let claim = (0u64..=1_000).prop_map(|amount| Op::Claim { amount });
-    prop::collection::vec(prop_oneof![distribute, claim], 0..=32)
+fn op_strategy() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        prop::array::uniform4(0i128..=1_000).prop_map(|amounts| Op::Distribute { amounts }),
+        (0..NUM_HOLDERS).prop_map(|holder| Op::Claim { holder }),
+        (0..NUM_HOLDERS).prop_map(|holder| Op::Reclaim { holder }),
+    ]
 }
 
 proptest! {
     #![proptest_config(ProptestConfig {
-        cases: 256,
-        max_shrink_iters: 10_000,
+        cases: 48,
+        max_shrink_iters: 2_000,
         ..ProptestConfig::default()
     })]
 
-    /// For any random sequence of distribute and claim operations, the
-    /// contract payout balance must equal `total_distributed - total_claimed`.
     #[test]
-    fn payout_balance_equals_distributed_minus_claimed(ops in op_sequence()) {
-        let mut model = Model::default();
+    fn payout_balance_matches_accounting(ops in prop::collection::vec(op_strategy(), 0..=16)) {
+        let env = Env::default();
+        env.mock_all_auths();
+        env.cost_estimate().budget().reset_unlimited();
+        let admin = Address::generate(&env);
 
-        for op in &ops {
-            match *op {
-                Op::Distribute { amount } => model.distribute(amount),
-                Op::Claim { amount } => model.claim(amount),
-            }
-        }
+        let sac = env.register_stellar_asset_contract_v2(admin.clone());
+        StellarAssetClient::new(&env, &sac.address()).mint(&admin, &i128::from(u32::MAX));
+        let usdc = TokenClient::new(&env, &sac.address());
 
-        prop_assert!(
-            model.invariant_holds(),
-            "invariant violated after ops {:?}: payout_balance={}, total_distributed={}, total_claimed={}",
-            ops,
-            model.payout_balance,
-            model.total_distributed,
-            model.total_claimed,
+        let share_token_id = env.register(
+            PropertyToken,
+            (
+                admin.clone(),
+                String::from_str(&env, "prop-proptest"),
+                String::from_str(&env, "Proptest Shares"),
+                String::from_str(&env, "PPT"),
+                1_000i128,
+            ),
         );
-    }
+        let share_token = PropertyTokenClient::new(&env, &share_token_id);
+        let id = env.register(
+            YieldDistributor,
+            (admin.clone(), sac.address(), share_token_id, CLAIM_WINDOW_SECS),
+        );
+        let client = YieldDistributorClient::new(&env, &id);
 
-    /// The payout balance must never exceed the total distributed amount,
-    /// and total claimed must never exceed total distributed.
-    #[test]
-    fn balances_stay_within_bounds(ops in op_sequence()) {
-        let mut model = Model::default();
+        let holders: Vec<Address> = (0..NUM_HOLDERS)
+            .map(|_| {
+                let a = Address::generate(&env);
+                share_token.set_whitelisted(&a, &true);
+                a
+            })
+            .collect();
 
         for op in &ops {
-            match *op {
-                Op::Distribute { amount } => model.distribute(amount),
-                Op::Claim { amount } => model.claim(amount),
+            match op {
+                Op::Distribute { amounts } => {
+                    let mut allocations = Map::new(&env);
+                    for (holder, amount) in holders.iter().zip(amounts.iter()) {
+                        if *amount > 0 {
+                            allocations.set(holder.clone(), *amount);
+                        }
+                    }
+                    // An all-zero draw is rejected; the invariant must still hold.
+                    let _ = client.try_distribute(&allocations);
+                }
+                Op::Claim { holder } => {
+                    let _ = client.try_claim(&holders[*holder]);
+                }
+                Op::Reclaim { holder } => {
+                    let now = env.ledger().timestamp();
+                    env.ledger().set_timestamp(now + CLAIM_WINDOW_SECS);
+                    let _ = client.try_reclaim(&holders[*holder]);
+                }
             }
 
-            prop_assert!(
-                model.payout_balance <= model.total_distributed,
-                "payout_balance exceeded total_distributed after ops {:?}",
-                ops,
+            let held = usdc.balance(&client.address);
+            let owed: i128 = holders.iter().map(|h| client.claimable(h)).sum();
+            prop_assert_eq!(
+                held,
+                client.total_distributed() - client.total_claimed() - client.total_reclaimed()
             );
-            prop_assert!(
-                model.total_claimed <= model.total_distributed,
-                "total_claimed exceeded total_distributed after ops {:?}",
-                ops,
-            );
+            prop_assert_eq!(held, owed);
         }
     }
 }
