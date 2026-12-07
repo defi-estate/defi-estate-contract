@@ -60,19 +60,25 @@ Holds rental income in a payout asset (for example a USDC Stellar Asset Contract
 
 | Function                                                                                                        | Auth     | Notes                                                                   |
 | --------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------- |
-| `__constructor(admin, payout_token, share_token)`                                                               | deployer |                                                                         |
-| `distribute(allocations: Map<Address, i128>)`                                                                   | admin    | pulls the sum from admin, credits each holder, max 100 entries per call |
+| `__constructor(admin, payout_token, share_token, claim_window_secs)`                                            | deployer | `share_token` is the property-token used for the whitelist check        |
+| `distribute(allocations: Map<Address, i128>)`                                                                   | admin    | pulls the sum from admin, credits each holder, max 16 entries per call; every recipient must be whitelisted on the share token |
 | `claim(holder)`                                                                                                 | holder   | pays everything owed to `holder`                                        |
 | `claim_to(holder, destination)`                                                                                 | holder   | pays everything owed to `destination`                                   |
+| `reclaim(holder)`                                                                                               | admin    | returns an unclaimed balance to the admin once `claim_window_secs` has passed since the holder's last credit |
+| `set_claim_window(claim_window_secs)`                                                                           | admin    | changes the reclaim deadline for current and future balances            |
 | `propose_admin(new_admin)`                                                                                      | admin    | starts two-step admin transfer                                          |
 | `accept_admin()`                                                                                                | new admin| completes admin transfer                                                |
 | `cancel_admin_proposal()`                                                                                       | admin    | clears the pending admin                                                |
 | `upgrade(new_wasm_hash)`                                                                                        | admin    | in-place wasm upgrade                                                   |
 | `bump(accounts)`                                                                                                | none     | extends instance TTL and each account's claimable TTL                   |
-| `claimable`, `round`, `round_info`, `total_distributed`, `total_claimed`, `payout_token`, `share_token`, `admin`, `pending_admin` | none     | views                                                                   |
+| `claimable`, `round`, `round_info`, `total_distributed`, `total_claimed`, `total_reclaimed`, `claim_window_secs`, `payout_token`, `share_token`, `admin`, `pending_admin` | none     | views                                                                   |
 | `version`                                                                                                       | none     | crate version constant                                                  |
 
-Errors: `InvalidAmount`, `InvalidAllocations`, `NothingToClaim`, `RecipientNotWhitelisted`, `Overflow`.
+Errors (code): `InvalidAmount` (1), `InvalidAllocations` (2), `NothingToClaim` (3), `Overflow` (4), `RecipientNotWhitelisted` (5), `ClaimWindowOpen` (6), `NoPendingAdmin` (7).
+
+Events: `Distributed`, `Claimed`, `Reclaimed`, `ClaimWindowChanged`, `AdminProposed`, `AdminChanged`, `AdminProposalCancelled`, `Upgraded`.
+
+Invariant (checked by the proptest in `src/proptests.rs`): the payout balance the contract holds equals `total_distributed - total_claimed - total_reclaimed`, which equals the sum of every holder's `claimable`.
 
 Allocations are computed off-chain by the API from a balance snapshot, which keeps share transfers cheap and avoids per-transfer reward bookkeeping.
 
@@ -91,18 +97,21 @@ pub struct RoundInfo {
 }
 ```
 
-The record is written to persistent storage under `DataKey::Round(u32)` (the round number, matching the value returned by `round()`), and its TTL is extended like other persistent entries. `round_info(round)` returns `Some(RoundInfo)` for a past round and `None` for an unknown round.
+The record is written to persistent storage under `DataKey::RoundInfo(u32)` (the round number, matching the value returned by `round()`), and its TTL is extended like other persistent entries. `round_info(round)` returns `Some(RoundInfo)` for a past round and `None` for an unknown round.
 
 ### Distribution budget
 
-`MAX_ALLOCATIONS` is currently **100** recipients per `distribute` call. The budget test in `contracts/yield-distributor/src/test.rs` distributes to 100 recipients and reads `env.cost_estimate().budget()`; it asserts CPU instructions and memory stay below 80% of the network transaction limits, leaving 20% headroom for envelope overhead, auth and future code changes. Measured cost per recipient (from that test):
+`MAX_ALLOCATIONS` is **16** recipients per `distribute` call. The binding constraint is not CPU but the per-transaction ledger-entry limits: each recipient touches about five entries (its whitelist entry on the share token, its `Claimable` and `LastCredit` entries, and related reads), on top of roughly 15 fixed entries, against a network limit of 100 footprint entries and 50 written entries. Seventeen recipients is the hard maximum; 16 leaves headroom.
 
-| Metric              | Per recipient | 100 recipients |
-| ------------------- | ------------- | -------------- |
-| CPU instructions    | ~TODO         | ~TODO          |
-| Memory (bytes)      | ~TODO         | ~TODO          |
+The budget test in `contracts/yield-distributor/src/test.rs` distributes to `MAX_ALLOCATIONS` recipients. The test host enforces the ledger-entry limits, and the test also asserts CPU and memory stay below 80% of the network limits. Measured for 16 recipients:
 
-If the test fails, lower `MAX_ALLOCATIONS` rather than raising the assertion thresholds.
+| Metric              | 16 recipients |
+| ------------------- | ------------- |
+| CPU instructions    | ~4.2M         |
+| Memory (bytes)      | ~1.3M         |
+| Footprint entries   | 95 of 100     |
+
+Larger payouts are split by the API into several `distribute` calls; each call is its own round. If the test fails, lower `MAX_ALLOCATIONS` rather than raising the limits.
 
 ## TTL bumps
 
