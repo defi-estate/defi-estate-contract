@@ -1,4 +1,6 @@
-use soroban_sdk::{contracttype, Address, Env, Vec};
+use soroban_sdk::{contracttype, panic_with_error, Address, Env, Vec};
+
+use crate::errors::Error;
 
 /// About 30 days at 5 second ledgers.
 const TTL_EXTEND_TO: u32 = 518_400;
@@ -78,7 +80,10 @@ pub fn share_token(env: &Env) -> Address {
 }
 
 pub fn bump_round(env: &Env) -> u32 {
-    let round: u32 = env.storage().instance().get(&DataKey::Round).unwrap_or(0) + 1;
+    let current: u32 = env.storage().instance().get(&DataKey::Round).unwrap_or(0);
+    let round = current
+        .checked_add(1)
+        .unwrap_or_else(|| panic_with_error!(env, Error::Overflow));
     env.storage().instance().set(&DataKey::Round, &round);
     round
 }
@@ -88,7 +93,9 @@ pub fn total(env: &Env, key: DataKey) -> i128 {
 }
 
 pub fn add_total(env: &Env, key: DataKey, amount: i128) {
-    let next = total(env, key.clone()) + amount;
+    let next = total(env, key.clone())
+        .checked_add(amount)
+        .unwrap_or_else(|| panic_with_error!(env, Error::Overflow));
     env.storage().instance().set(&key, &next);
 }
 
