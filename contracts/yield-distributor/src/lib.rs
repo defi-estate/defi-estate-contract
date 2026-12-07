@@ -139,6 +139,7 @@ impl YieldDistributor {
         }
 
         storage::set_claimable(&env, &holder, 0);
+        storage::clear_last_credit(&env, &holder);
         storage::add_total(&env, DataKey::TotalReclaimed, amount);
 
         token::Client::new(&env, &storage::payout_token(&env)).transfer(
@@ -247,6 +248,7 @@ impl YieldDistributor {
             panic_with_error!(env, Error::NothingToClaim);
         }
         storage::set_claimable(env, holder, 0);
+        storage::clear_last_credit(env, holder);
         storage::add_total(env, DataKey::TotalClaimed, amount);
 
         token::Client::new(env, &storage::payout_token(env)).transfer(
