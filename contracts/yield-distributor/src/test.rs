@@ -68,7 +68,7 @@ const CLAIM_WINDOW_SECS: u64 = 86_400;
 
 /// Whitelists `holder` on the property token so the distributor accepts it.
 fn whitelist(s: &Setup, holder: &Address) {
-    s.share_token.set_whitelisted(&s.admin, holder, &true);
+    s.share_token.set_whitelisted(holder, &true);
 }
 
 #[test]
@@ -327,7 +327,7 @@ fn rejects_recipient_removed_from_whitelist() {
     let s = setup();
     let alice = Address::generate(&s.env);
     whitelist(&s, &alice);
-    s.share_token.set_whitelisted(&s.admin, &alice, &false);
+    s.share_token.set_whitelisted(&alice, &false);
 
     assert_eq!(
         s.client.try_distribute(&map![&s.env, (alice, 100i128)]),
