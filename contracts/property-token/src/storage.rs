@@ -1,4 +1,6 @@
-use soroban_sdk::{contracttype, Address, Env, Vec};
+use soroban_sdk::{contracttype, panic_with_error, Address, Env, Vec};
+
+use crate::errors::Error;
 
 /// About 30 days at 5 second ledgers.
 const TTL_EXTEND_TO: u32 = 518_400;
@@ -192,7 +194,7 @@ pub fn spend_allowance(env: &Env, from: &Address, spender: &Address, amount: i12
         .get(&key)
         .unwrap_or((0, 0));
     if expiration_ledger < env.ledger().sequence() || current < amount {
-        panic_with_error!(env, crate::errors::Error::InsufficientAllowance);
+        panic_with_error!(env, Error::InsufficientAllowance);
     }
     env.storage()
         .temporary()
