@@ -10,7 +10,11 @@
 //! well under 60 seconds in CI. `proptest` shrinks failing cases to a
 //! minimal reproducing sequence automatically.
 
+extern crate std;
+
 use proptest::prelude::*;
+use soroban_sdk::{testutils::Address as _, Address, Env, String};
+use std::vec::Vec;
 
 use crate::{PropertyToken, PropertyTokenClient};
 
@@ -18,19 +22,23 @@ use crate::{PropertyToken, PropertyTokenClient};
 #[derive(Clone, Debug)]
 enum Op {
     /// Mint `amount` tokens to account `to`.
-    Mint { to: usize, amount: u64 },
+    Mint { to: usize, amount: i128 },
     /// Transfer `amount` tokens from account `from` to account `to`.
-    Transfer { from: usize, to: usize, amount: u64 },
+    Transfer {
+        from: usize,
+        to: usize,
+        amount: i128,
+    },
 }
 
 /// Number of distinct accounts used in the generated scenarios.
 const NUM_ACCOUNTS: usize = 4;
 
 /// Upper bound for a single mint amount.
-const MAX_MINT: u64 = 1_000;
+const MAX_MINT: i128 = 1_000;
 
 /// Upper bound for a single transfer amount.
-const MAX_TRANSFER: u64 = 500;
+const MAX_TRANSFER: i128 = 500;
 
 /// Maximum number of operations in a generated sequence.
 const MAX_OPS: usize = 24;
@@ -50,11 +58,8 @@ fn ops_strategy() -> impl Strategy<Value = Vec<Op>> {
 }
 
 /// Sum of all balances held by the tracked accounts.
-fn sum_balances(client: &PropertyTokenClient, accounts: &[soroban_sdk::Address]) -> u64 {
-    accounts
-        .iter()
-        .map(|addr| client.balance(addr))
-        .fold(0u64, |acc, bal| acc.saturating_add(bal))
+fn sum_balances(client: &PropertyTokenClient, accounts: &[Address]) -> i128 {
+    accounts.iter().map(|addr| client.balance(addr)).sum()
 }
 
 proptest! {
@@ -68,19 +73,31 @@ proptest! {
     /// of balances and never exceeds `max_supply`.
     #[test]
     fn supply_equals_sum_of_balances_and_respects_cap(ops in ops_strategy()) {
-        let env = soroban_sdk::Env::default();
+        let env = Env::default();
         env.mock_all_auths();
 
-        let admin = soroban_sdk::Address::generate(&env);
-        let max_supply: u64 = (MAX_OPS as u64) * MAX_MINT;
+        let admin = Address::generate(&env);
+        // Half of the theoretical maximum, so the cap is actually exercised.
+        let max_supply: i128 = (MAX_OPS as i128) * MAX_MINT / 2;
 
-        let contract_id = env.register(PropertyToken, ());
+        let contract_id = env.register(
+            PropertyToken,
+            (
+                admin.clone(),
+                String::from_str(&env, "prop-proptest"),
+                String::from_str(&env, "Proptest Shares"),
+                String::from_str(&env, "PPT"),
+                max_supply,
+            ),
+        );
         let client = PropertyTokenClient::new(&env, &contract_id);
 
-        client.initialize(&admin, &max_supply);
-
-        let accounts: Vec<soroban_sdk::Address> = (0..NUM_ACCOUNTS)
-            .map(|_| soroban_sdk::Address::generate(&env))
+        let accounts: Vec<Address> = (0..NUM_ACCOUNTS)
+            .map(|_| {
+                let a = Address::generate(&env);
+                client.set_whitelisted(&a, &true);
+                a
+            })
             .collect();
 
         for op in ops {
@@ -89,7 +106,7 @@ proptest! {
                     let recipient = &accounts[to];
                     // Minting may legitimately fail once the cap is reached;
                     // the invariants below must still hold afterwards.
-                    let _ = client.try_mint(&admin, recipient, &amount);
+                    let _ = client.try_mint(recipient, &amount);
                 }
                 Op::Transfer { from, to, amount } => {
                     let sender = &accounts[from];
