@@ -66,10 +66,7 @@ impl PropertyToken {
                 panic_with_error!(&env, Error::InvalidAmount);
             }
         }
-        match &max_per_holder {
-            Some(limit) => env.storage().instance().set(&DataKey::MaxPerHolder, limit),
-            None => env.storage().instance().remove(&DataKey::MaxPerHolder),
-        }
+        storage::set_max_per_holder(&env, max_per_holder);
         events::max_per_holder_changed(&env, max_per_holder);
     }
 
