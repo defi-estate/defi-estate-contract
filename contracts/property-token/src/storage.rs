@@ -3,7 +3,7 @@ use soroban_sdk::{contracttype, panic_with_error, Address, Env, Vec};
 use crate::errors::Error;
 
 /// About 30 days at 5 second ledgers.
-const TTL_EXTEND_TO: u32 = 518_400;
+pub(crate) const TTL_EXTEND_TO: u32 = 518_400;
 const TTL_THRESHOLD: u32 = TTL_EXTEND_TO - 17_280;
 
 #[contracttype]
