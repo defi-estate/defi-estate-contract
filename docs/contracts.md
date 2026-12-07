@@ -13,10 +13,10 @@ Capped, whitelist-gated share token with 0 decimals.
 | `mint(to, amount)`                                                                                              | admin    | `to` must be whitelisted; supply capped |
 | `burn(from, amount)`                                                                                            | admin    | reduces holder balance and total supply |
 | `transfer(from, to, amount)`                                                                                    | `from`   | `to` must be whitelisted                |
-| `approve(from, spender, amount, expiration_ledger)`                                                             | `from`   | allowance expires at `expiration_ledger` |
+| `approve(from, spender, amount, expiration_ledger)`                                                             | `from`   | allowance expires at `expiration_ledger`; a non-zero amount needs a future ledger |
 | `transfer_from(spender, from, to, amount)`                                                                      | `spender`| `to` must be whitelisted                |
 | `burn_from(spender, from, amount)`                                                                              | `spender`| spends allowance, reduces supply        |
-| `pause()`                                                                                                       | admin    | blocks `mint` and `transfer`            |
+| `pause()`                                                                                                       | admin    | blocks `mint`, `transfer` and `transfer_from` |
 | `unpause()`                                                                                                     | admin    |                                         |
 | `set_max_per_holder(max_per_holder: Option<i128>)`                                                              | admin    | caps shares per holder; `None` removes the cap |
 | `freeze(account)`                                                                                               | admin    | blocks `transfer` from and to `account` |
@@ -25,13 +25,14 @@ Capped, whitelist-gated share token with 0 decimals.
 | `propose_admin(new_admin)`                                                                                      | admin    | starts two-step admin transfer          |
 | `accept_admin()`                                                                                                | new admin| completes admin transfer                |
 | `cancel_admin_proposal()`                                                                                       | admin    | clears the pending admin                |
-| `set_admin(new_admin)`                                                                                          | admin    |                                         |
 | `upgrade(new_wasm_hash)`                                                                                        | admin    | in-place wasm upgrade                   |
 | `bump(accounts)`                                                                                                | none     | extends instance TTL and each holder's balance TTL |
 | `balance`, `total_supply`, `max_supply`, `max_per_holder`, `is_whitelisted`, `is_frozen`, `name`, `symbol`, `decimals`, `property_id`, `admin`, `allowance`, `is_paused`, `pending_admin` | none     | views                                   |
 | `version`                                                                                                       | none     | crate version constant                  |
 
-Errors: `InvalidAmount`, `NotWhitelisted`, `InsufficientBalance`, `MaxSupplyExceeded`, `Overflow`, `Paused`, `HolderLimitExceeded`, `AccountFrozen`.
+Errors (code): `InvalidAmount` (1), `NotWhitelisted` (2), `InsufficientBalance` (3), `MaxSupplyExceeded` (4), `Overflow` (5), `Paused` (6), `HolderLimitExceeded` (7), `AccountFrozen` (8), `InsufficientAllowance` (9), `NoPendingAdmin` (10), `InvalidExpiration` (11).
+
+Events: `Mint`, `Burn`, `Transfer`, `Approve`, `WhitelistUpdated`, `Paused`, `Unpaused`, `MaxPerHolderChanged`, `AccountFrozen`, `AccountUnfrozen`, `Recovered`, `AdminProposed`, `AdminChanged`, `AdminProposalCancelled`, `Upgraded`.
 
 ### Per-holder limit
 
