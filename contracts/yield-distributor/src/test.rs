@@ -217,6 +217,8 @@ fn round_info_records_each_distribution() {
     let s = setup();
     let alice = Address::generate(&s.env);
     let bob = Address::generate(&s.env);
+    whitelist(&s, &alice);
+    whitelist(&s, &bob);
 
     s.client.distribute(&map![
         &s.env,
