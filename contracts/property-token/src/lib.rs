@@ -130,13 +130,13 @@ impl PropertyToken {
 
     pub fn pause(env: Env) {
         storage::admin(&env).require_auth();
-        env.storage().instance().set(&DataKey::Paused, &true);
+        storage::set_paused(&env, true);
         events::paused(&env);
     }
 
     pub fn unpause(env: Env) {
         storage::admin(&env).require_auth();
-        env.storage().instance().set(&DataKey::Paused, &false);
+        storage::set_paused(&env, false);
         events::unpaused(&env);
     }
 
