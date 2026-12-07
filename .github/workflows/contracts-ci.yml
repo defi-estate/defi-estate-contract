@@ -51,7 +51,7 @@ jobs:
         run: |
           for contract in property-token yield-distributor property-factory; do
             stellar contract bindings typescript \
-              --wasm "target/wasm32v1-none/release/${contract}.wasm" \
+              --wasm "target/wasm32v1-none/release/${contract//-/_}.wasm" \
               --output-dir "bindings/${contract}"
           done
       - uses: actions/upload-artifact@v4
