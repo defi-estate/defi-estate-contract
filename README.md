@@ -46,27 +46,47 @@ Full interface, errors, events and storage layout: [docs/contracts.md](docs/cont
 
 ## Requirements
 
-Rust stable with the `wasm32v1-none` target (`rustup target add wasm32v1-none`) and the [Stellar CLI](https://developers.stellar.org/docs/tools/cli).
+- Rust stable with the `wasm32v1-none` target: `rustup target add wasm32v1-none`
+- [Stellar CLI](https://developers.stellar.org/docs/tools/cli) for building, deploying and generating bindings
+- Optional: [`cargo-deny`](https://github.com/EmbarkStudios/cargo-deny) (`cargo install cargo-deny`) for `make check`, and `jq` for the deploy script
+
+Do not build for `wasm32-unknown-unknown`: on recent toolchains it emits reference types that the Soroban VM rejects.
 
 ## Commands
 
 ```bash
-make check                 # fmt, clippy, test, wasm build (same as CI)
-cargo test
-stellar contract build     # or: cargo build --target wasm32v1-none --release
-make fix                   # cargo fmt
+make check     # fmt, wasm build, clippy -D warnings, tests, cargo-deny (same as CI)
+make test      # wasm build, then cargo test
+make build     # optimized wasm via scripts/build-contracts.sh
+make fix       # cargo fmt
 ```
 
-## Test coverage
+The tests load the built contracts from `target/wasm32v1-none/release` (the factory deploys the real child contracts, and the upgrade tests install a real wasm), so build the wasm before running `cargo test` directly:
 
-CI measures line coverage of the contracts with [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov) on every pull request. The job fails if line coverage drops below **85%**, and the generated `lcov.info` report is uploaded as the `coverage-lcov` workflow artifact (Actions → **Contracts CI** → the run).
+```bash
+cargo build --target wasm32v1-none --release
+cargo test
+```
 
-Run it locally:
+Built contracts are about 22 KB (factory), 31 KB (token) and 30 KB (distributor); CI fails any contract over the 128 KiB limit.
+
+## Testing
+
+Each crate has unit tests in `src/test.rs` covering success and failure paths (auth, typed errors, limits). `property-token` and `yield-distributor` also have property-based tests in `src/proptests.rs`:
+
+- `property-token`: after any random sequence of mints and transfers, `total_supply` equals the sum of balances and never exceeds `max_supply`.
+- `yield-distributor`: after any random sequence of distributions, claims and reclaims, the payout balance the contract holds equals `total_distributed - total_claimed - total_reclaimed` and the sum of every holder's `claimable`.
+
+A budget test distributes to `MAX_ALLOCATIONS` recipients and fails if the call would exceed the network's ledger-entry, CPU or memory limits.
+
+### Coverage
+
+CI measures line coverage with [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov) and fails below **85%**. The `lcov.info` report is uploaded as the `coverage-lcov` artifact. To run it locally:
 
 ```bash
 cargo install cargo-llvm-cov
-cargo llvm-cov --workspace --lcov --output-path lcov.info
-cargo llvm-cov --workspace --summary-only   # human-readable summary
+cargo build --target wasm32v1-none --release
+cargo llvm-cov --workspace --summary-only
 ```
 
 ## Deploy
