@@ -6,6 +6,11 @@ use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::{map, vec, String};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
 
+/// The optimized build of this contract, used to exercise `upgrade`.
+/// Build it first with `cargo build --target wasm32v1-none --release`.
+const YIELD_DISTRIBUTOR_WASM: &[u8] =
+    include_bytes!("../../../target/wasm32v1-none/release/yield_distributor.wasm");
+
 /// Contract functions panic with typed errors, so `try_` calls surface them as host errors.
 fn err(e: Error) -> soroban_sdk::Error {
     soroban_sdk::Error::from_contract_error(e as u32)
@@ -334,7 +339,7 @@ fn rejects_recipient_removed_from_whitelist() {
 #[test]
 fn upgrade_changes_wasm_and_emits_event() {
     let s = setup();
-    let new_wasm_hash = s.env.deployer().upload_contract_wasm(YieldDistributorWasm::WASM);
+    let new_wasm_hash = s.env.deployer().upload_contract_wasm(YIELD_DISTRIBUTOR_WASM);
 
     s.client.upgrade(&new_wasm_hash);
 
@@ -352,7 +357,7 @@ fn upgrade_requires_admin_auth() {
         (admin, sac.address(), share_token_id, CLAIM_WINDOW_SECS),
     );
     let client = YieldDistributorClient::new(&env, &id);
-    let new_wasm_hash = env.deployer().upload_contract_wasm(YieldDistributorWasm::WASM);
+    let new_wasm_hash = BytesN::from_array(&env, &[0u8; 32]);
 
     // No auths mocked: the admin auth requirement must fail.
     assert!(client.try_upgrade(&new_wasm_hash).is_err());
