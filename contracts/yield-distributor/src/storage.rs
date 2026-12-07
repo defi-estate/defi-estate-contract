@@ -73,6 +73,10 @@ pub fn payout_token(env: &Env) -> Address {
     env.storage().instance().get(&DataKey::PayoutToken).unwrap()
 }
 
+pub fn share_token(env: &Env) -> Address {
+    env.storage().instance().get(&DataKey::ShareToken).unwrap()
+}
+
 pub fn bump_round(env: &Env) -> u32 {
     let round: u32 = env.storage().instance().get(&DataKey::Round).unwrap_or(0) + 1;
     env.storage().instance().set(&DataKey::Round, &round);
