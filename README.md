@@ -93,71 +93,75 @@ cargo llvm-cov --workspace --summary-only
 
 ```bash
 stellar keys generate --global admin --network testnet --fund
-./scripts/deploy-contracts.sh admin <property-uuid> "Lekki Garden Shares" LKGS 10000 <usdc-sac-id> testnet
+./scripts/deploy-contracts.sh admin <property-uuid> "Lekki Garden Shares" LKGS 10000 <usdc-sac-id> testnet [claim-window-secs]
 ```
 
-Record the printed IDs in `deployments/<network>.json`.
+The script builds the contracts, uploads the token and distributor wasm, deploys the factory (or reuses the one recorded in `deployments/<network>.json` and points it at the new wasm), then calls `create_property`. It records the factory ID and the property's token and distributor IDs in `deployments/<network>.json`. The claim window defaults to one year.
+
+Copy the recorded IDs into `src/shared/contracts/contracts.<network>.json` in both the frontend and backend repos. To upgrade a deployed contract in place, follow [Upgrading a deployed contract](docs/contracts.md#upgrading-a-deployed-contract).
 
 ## TypeScript bindings
 
-Every CI run generates TypeScript client bindings for both contracts from the built wasm and uploads them as a workflow artifact named `contract-bindings`. The artifact contains one package per contract:
+Every CI run generates TypeScript client bindings for all three contracts and uploads them as the `contract-bindings` artifact:
 
 ```
 bindings/
+├── property-factory/
 ├── property-token/
 └── yield-distributor/
 ```
 
-### Download the artifact
-
-From the GitHub UI, open the workflow run for the commit you want (Actions → **Contracts CI** → the run) and download the `contract-bindings` artifact. With the [GitHub CLI](https://cli.github.com/):
+Download them with the [GitHub CLI](https://cli.github.com/):
 
 ```bash
-# latest run on the current branch
-gh run download --name contract-bindings --dir ./contract-bindings
-
-# or a specific run
-gh run download <run-id> --name contract-bindings --dir ./contract-bindings
+gh run download --name contract-bindings --dir ./contract-bindings            # latest run on this branch
+gh run download <run-id> --name contract-bindings --dir ./contract-bindings   # a specific run
 ```
 
-### Generate locally
-
-You can also produce the bindings yourself after a wasm build:
+Or generate them locally after a wasm build:
 
 ```bash
 stellar contract build
-stellar contract bindings typescript \
-  --wasm target/wasm32v1-none/release/property_token.wasm \
-  --output-dir bindings/property-token --overwrite
-stellar contract bindings typescript \
-  --wasm target/wasm32v1-none/release/yield_distributor.wasm \
-  --output-dir bindings/yield-distributor --overwrite
+for c in property_factory property_token yield_distributor; do
+  stellar contract bindings typescript \
+    --wasm "target/wasm32v1-none/release/$c.wasm" \
+    --output-dir "bindings/${c//_/-}" --overwrite
+done
 ```
 
-### Copy into the other repos
-
-The generated packages are self-contained npm packages. Copy the folder for the contract you need into the consuming repo, for example:
+Each package is a self-contained npm package. Copy the ones you need into the consuming repo and install them as local packages:
 
 ```bash
-# frontend: read-only clients for the webapp
-cp -R contract-bindings/property-token    ../defi-estate-frontend/src/contracts/property-token
-cp -R contract-bindings/yield-distributor ../defi-estate-frontend/src/contracts/yield-distributor
-
-# backend: clients used by the admin API
-cp -R contract-bindings/property-token    ../defi-estate-backend/src/contracts/property-token
-cp -R contract-bindings/yield-distributor ../defi-estate-backend/src/contracts/yield-distributor
-```
-
-Then install and import them like any local package:
-
-```bash
-# in the consuming repo, from the directory containing the copied package
-npm install ./src/contracts/property-token
+cp -R contract-bindings/property-token ../defi-estate-frontend/src/contracts/property-token
+cd ../defi-estate-frontend && npm install ./src/contracts/property-token
 ```
 
 ```ts
 import { Client as PropertyTokenClient } from "./contracts/property-token";
-import { Client as YieldDistributorClient } from "./contracts/yield-distributor";
 ```
 
-Commit the copied packages (or vendor them via your package manager) so the frontend and backend stay in sync with the deployed contract version. Regenerate and re-copy whenever the contract interface changes.
+Regenerate and re-copy them whenever a contract interface changes, so the frontend and backend stay in sync with the deployed version.
+
+## Repository layout
+
+```
+contracts/
+  property-factory/    factory and registry
+  property-token/      share token
+  yield-distributor/   rental yield payouts
+deployments/           deployed contract IDs per network
+docs/contracts.md      interface reference
+scripts/               build and deploy scripts
+deny.toml              dependency license and advisory policy
+```
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and, if you are a coding agent, [CLAUDE.md](CLAUDE.md). In short: one logical change per commit using [Conventional Commits](https://www.conventionalcommits.org/), tests for every new behavior including failure paths, and `make check` passing before you open a pull request. If a public function's signature changes, update `docs/contracts.md` and tell the frontend and backend repos.
+
+Never commit secret keys or seed phrases. Report vulnerabilities privately to the maintainers.
+
+## Related repositories
+
+- [defi-estate-frontend](https://github.com/defi-estate/defi-estate-frontend): Next.js webapp for investors
+- [defi-estate-backend](https://github.com/defi-estate/defi-estate-backend): Elysia API that holds the admin key and signs whitelist, mint and distribute calls
