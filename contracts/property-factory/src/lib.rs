@@ -136,6 +136,38 @@ impl PropertyFactory {
         events::wasm_hashes_updated(&env, token_wasm_hash, distributor_wasm_hash);
     }
 
+    /// Proposes `new_admin` as the successor. Admin only.
+    pub fn propose_admin(env: Env, new_admin: Address) {
+        storage::admin(&env).require_auth();
+        storage::set_pending_admin(&env, &new_admin);
+        events::admin_proposed(&env, new_admin);
+    }
+
+    /// Completes the transfer. Must be signed by the proposed admin.
+    pub fn accept_admin(env: Env) {
+        let new_admin = storage::pending_admin(&env)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::NoPendingAdmin));
+        new_admin.require_auth();
+        storage::set_admin(&env, &new_admin);
+        storage::clear_pending_admin(&env);
+        events::admin_changed(&env, new_admin);
+    }
+
+    /// Clears a pending proposal. Admin only.
+    pub fn cancel_admin_proposal(env: Env) {
+        storage::admin(&env).require_auth();
+        storage::clear_pending_admin(&env);
+        events::admin_proposal_cancelled(&env);
+    }
+
+    /// Replaces the factory code in place. Admin only.
+    pub fn upgrade(env: Env, new_wasm_hash: BytesN<32>) {
+        storage::admin(&env).require_auth();
+        env.deployer()
+            .update_current_contract_wasm(new_wasm_hash.clone());
+        events::upgraded(&env, new_wasm_hash);
+    }
+
     // Views
 
     /// The registry entry for `property_id`, if it was created here.
@@ -176,6 +208,10 @@ impl PropertyFactory {
 
     pub fn admin(env: Env) -> Address {
         storage::admin(&env)
+    }
+
+    pub fn pending_admin(env: Env) -> Option<Address> {
+        storage::pending_admin(&env)
     }
 
     pub fn version(_env: Env) -> u32 {
