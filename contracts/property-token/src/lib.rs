@@ -188,7 +188,7 @@ impl PropertyToken {
         if amount < 0 {
             panic_with_error!(&env, Error::InvalidAmount);
         }
-        storage::set_allowance(&env, &from, &spender, amount, expiration_ledger);
+        storage::approve(&env, &from, &spender, amount, expiration_ledger);
         events::approve(&env, from, spender, amount, expiration_ledger);
     }
 
