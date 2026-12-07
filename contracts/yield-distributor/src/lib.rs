@@ -9,6 +9,7 @@
 
 mod errors;
 mod events;
+mod share_token;
 mod storage;
 
 #[cfg(test)]
@@ -21,6 +22,7 @@ pub use errors::Error;
 use soroban_sdk::{
     contract, contractimpl, panic_with_error, token, Address, BytesN, Env, Map, Vec,
 };
+use share_token::ShareTokenClient;
 use storage::DataKey;
 
 pub use storage::RoundInfo;
@@ -64,7 +66,7 @@ impl YieldDistributor {
             panic_with_error!(&env, Error::InvalidAllocations);
         }
 
-        let share_token = token::Client::new(&env, &storage::share_token(&env));
+        let share_token = ShareTokenClient::new(&env, &storage::share_token(&env));
 
         let mut total: i128 = 0;
         for (holder, amount) in allocations.iter() {
