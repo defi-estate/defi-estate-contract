@@ -25,7 +25,7 @@ pub enum DataKey {
 
 /// Summary of a single distribution round, kept for audits.
 #[contracttype]
-#[derive(Clone)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RoundInfo {
     pub total: i128,
     pub recipients: u32,
