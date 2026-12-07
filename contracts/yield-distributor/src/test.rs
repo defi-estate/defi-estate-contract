@@ -3,8 +3,8 @@ extern crate std;
 use super::*;
 use property_token::{PropertyToken, PropertyTokenClient};
 use soroban_sdk::testutils::{Address as _, Ledger as _};
-use soroban_sdk::{map, vec, String};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
+use soroban_sdk::{map, vec, String};
 
 /// The optimized build of this contract, used to exercise `upgrade`.
 /// Build it first with `cargo build --target wasm32v1-none --release`.
@@ -341,7 +341,10 @@ fn rejects_recipient_removed_from_whitelist() {
 #[test]
 fn upgrade_changes_wasm_and_emits_event() {
     let s = setup();
-    let new_wasm_hash = s.env.deployer().upload_contract_wasm(YIELD_DISTRIBUTOR_WASM);
+    let new_wasm_hash = s
+        .env
+        .deployer()
+        .upload_contract_wasm(YIELD_DISTRIBUTOR_WASM);
 
     s.client.upgrade(&new_wasm_hash);
 
@@ -541,9 +544,7 @@ fn totals_stay_consistent_after_claims_and_reclaims() {
     assert_eq!(s.client.total_reclaimed(), 400);
     assert_eq!(
         s.client.total_distributed(),
-        s.client.total_claimed()
-            + s.client.total_reclaimed()
-            + s.usdc.balance(&s.client.address)
+        s.client.total_claimed() + s.client.total_reclaimed() + s.usdc.balance(&s.client.address)
     );
 }
 
@@ -590,7 +591,9 @@ fn set_claim_window_changes_reclaim_deadline() {
     s.client.set_claim_window(&10);
     assert_eq!(s.client.claim_window_secs(), 10);
 
-    s.env.ledger().set_timestamp(s.env.ledger().timestamp() + 10);
+    s.env
+        .ledger()
+        .set_timestamp(s.env.ledger().timestamp() + 10);
     assert_eq!(s.client.reclaim(&alice), 100);
 }
 

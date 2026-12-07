@@ -1,8 +1,8 @@
 extern crate std;
 
 use super::*;
-use soroban_sdk::testutils::{Address as _, Ledger as _};
 use crate::storage::TTL_EXTEND_TO;
+use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::IntoVal;
 
 /// Contract functions panic with typed errors, so `try_` calls surface them as host errors.
@@ -341,10 +341,7 @@ fn paused_blocks_mint_and_transfer() {
     s.client.mint(&alice, &10);
     s.client.pause();
     assert!(s.client.is_paused());
-    assert_eq!(
-        s.client.try_mint(&alice, &1),
-        Err(Ok(err(Error::Paused)))
-    );
+    assert_eq!(s.client.try_mint(&alice, &1), Err(Ok(err(Error::Paused))));
     assert_eq!(
         s.client.try_transfer(&alice, &bob, &1),
         Err(Ok(err(Error::Paused)))
@@ -401,7 +398,8 @@ fn unpause_requires_admin_auth() {
             String::from_str(&env, "prop-001"),
             String::from_str(&env, "Shares"),
             String::from_str(&env, "SHR"),
-            100i128),
+            100i128,
+        ),
     );
     let client = PropertyTokenClient::new(&env, &id);
     // No mocked auths: the admin has not signed, so this must panic.
@@ -464,7 +462,8 @@ fn bump_keeps_balances_live_past_original_ttl() {
         .ledger()
         .set_sequence_number(s.env.ledger().sequence() + TTL_EXTEND_TO + 1);
 
-    s.client.bump(&Vec::from_array(&s.env, [alice.clone(), bob.clone()]));
+    s.client
+        .bump(&Vec::from_array(&s.env, [alice.clone(), bob.clone()]));
 
     // Entries are still live and readable after the bump.
     assert_eq!(s.client.balance(&alice), 600);

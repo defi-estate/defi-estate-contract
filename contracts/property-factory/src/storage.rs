@@ -109,7 +109,9 @@ pub fn property_count(env: &Env) -> u32 {
 }
 
 pub fn set_property_count(env: &Env, count: u32) {
-    env.storage().instance().set(&DataKey::PropertyCount, &count);
+    env.storage()
+        .instance()
+        .set(&DataKey::PropertyCount, &count);
 }
 
 pub fn has_property(env: &Env, property_id: &String) -> bool {

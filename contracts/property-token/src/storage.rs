@@ -154,11 +154,8 @@ pub fn clear_pending_admin(env: &Env) {
 
 pub fn allowance(env: &Env, from: &Address, spender: &Address) -> i128 {
     let key = DataKey::Allowance(from.clone(), spender.clone());
-    let (amount, expiration_ledger): (i128, u32) = env
-        .storage()
-        .temporary()
-        .get(&key)
-        .unwrap_or((0, 0));
+    let (amount, expiration_ledger): (i128, u32) =
+        env.storage().temporary().get(&key).unwrap_or((0, 0));
     if expiration_ledger < env.ledger().sequence() {
         0
     } else {
@@ -166,13 +163,7 @@ pub fn allowance(env: &Env, from: &Address, spender: &Address) -> i128 {
     }
 }
 
-pub fn approve(
-    env: &Env,
-    from: &Address,
-    spender: &Address,
-    amount: i128,
-    expiration_ledger: u32,
-) {
+pub fn approve(env: &Env, from: &Address, spender: &Address, amount: i128, expiration_ledger: u32) {
     let key = DataKey::Allowance(from.clone(), spender.clone());
     env.storage()
         .temporary()
@@ -188,11 +179,8 @@ pub fn approve(
 
 pub fn spend_allowance(env: &Env, from: &Address, spender: &Address, amount: i128) {
     let key = DataKey::Allowance(from.clone(), spender.clone());
-    let (current, expiration_ledger): (i128, u32) = env
-        .storage()
-        .temporary()
-        .get(&key)
-        .unwrap_or((0, 0));
+    let (current, expiration_ledger): (i128, u32) =
+        env.storage().temporary().get(&key).unwrap_or((0, 0));
     if expiration_ledger < env.ledger().sequence() || current < amount {
         panic_with_error!(env, Error::InsufficientAllowance);
     }

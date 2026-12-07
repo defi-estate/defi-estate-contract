@@ -16,8 +16,7 @@ pub use errors::Error;
 pub use storage::PropertyEntry;
 
 use soroban_sdk::{
-    contract, contractimpl, panic_with_error, xdr::ToXdr, Address, Bytes, BytesN, Env, String,
-    Vec,
+    contract, contractimpl, panic_with_error, xdr::ToXdr, Address, Bytes, BytesN, Env, String, Vec,
 };
 
 /// Contract version, bumped on every upgrade.

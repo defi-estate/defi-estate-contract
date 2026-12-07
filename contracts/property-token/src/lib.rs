@@ -181,7 +181,13 @@ impl PropertyToken {
         events::transfer(&env, from, to, amount);
     }
 
-    pub fn approve(env: Env, from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
+    pub fn approve(
+        env: Env,
+        from: Address,
+        spender: Address,
+        amount: i128,
+        expiration_ledger: u32,
+    ) {
         from.require_auth();
         if amount < 0 {
             panic_with_error!(&env, Error::InvalidAmount);

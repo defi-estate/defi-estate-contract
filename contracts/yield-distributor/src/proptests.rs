@@ -15,8 +15,8 @@
 
 extern crate std;
 
-use proptest::prelude::*;
 use property_token::{PropertyToken, PropertyTokenClient};
+use proptest::prelude::*;
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
 use soroban_sdk::{Address, Env, Map, String};
@@ -30,10 +30,16 @@ const CLAIM_WINDOW_SECS: u64 = 1_000;
 #[derive(Clone, Debug)]
 enum Op {
     /// Credit `amounts[i]` to holder `i`; zero amounts are left out.
-    Distribute { amounts: [i128; NUM_HOLDERS] },
-    Claim { holder: usize },
+    Distribute {
+        amounts: [i128; NUM_HOLDERS],
+    },
+    Claim {
+        holder: usize,
+    },
     /// Let the claim window lapse, then reclaim `holder`'s balance.
-    Reclaim { holder: usize },
+    Reclaim {
+        holder: usize,
+    },
 }
 
 fn op_strategy() -> impl Strategy<Value = Op> {

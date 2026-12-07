@@ -34,7 +34,10 @@ fn setup() -> Setup<'static> {
     let admin = Address::generate(&env);
     let token_hash = env.deployer().upload_contract_wasm(property_token::WASM);
     let distributor_hash = env.deployer().upload_contract_wasm(yield_distributor::WASM);
-    let id = env.register(PropertyFactory, (admin.clone(), token_hash, distributor_hash));
+    let id = env.register(
+        PropertyFactory,
+        (admin.clone(), token_hash, distributor_hash),
+    );
     let payout_token = env
         .register_stellar_asset_contract_v2(admin.clone())
         .address();
@@ -159,14 +162,8 @@ fn create_property_rejects_empty_metadata() {
         (&filled, &filled, &empty),
     ] {
         assert_eq!(
-            s.client.try_create_property(
-                id,
-                name,
-                symbol,
-                &1,
-                &s.payout_token,
-                &CLAIM_WINDOW_SECS
-            ),
+            s.client
+                .try_create_property(id, name, symbol, &1, &s.payout_token, &CLAIM_WINDOW_SECS),
             Err(Ok(err(Error::InvalidMetadata)))
         );
     }
@@ -286,6 +283,5 @@ fn cancel_admin_proposal_clears_pending() {
 fn upgrade_requires_admin_auth() {
     let s = setup();
     s.env.mock_auths(&[]);
-    s.client
-        .upgrade(&BytesN::from_array(&s.env, &[0u8; 32]));
+    s.client.upgrade(&BytesN::from_array(&s.env, &[0u8; 32]));
 }
