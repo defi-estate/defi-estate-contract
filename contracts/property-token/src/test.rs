@@ -1,7 +1,8 @@
 extern crate std;
 
 use super::*;
-use soroban_sdk::testutils::Address as _;
+use soroban_sdk::testutils::{Address as _, Ledger as _};
+use soroban_sdk::IntoVal;
 
 /// Contract functions panic with typed errors, so `try_` calls surface them as host errors.
 fn err(e: Error) -> soroban_sdk::Error {
