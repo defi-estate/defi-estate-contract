@@ -15,4 +15,6 @@ pub enum Error {
     InvalidLimit = 3,
     /// `property_id`, `name` or `symbol` is empty.
     InvalidMetadata = 4,
+    /// `accept_admin` was called with no pending proposal.
+    NoPendingAdmin = 5,
 }

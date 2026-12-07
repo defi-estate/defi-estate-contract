@@ -122,6 +122,20 @@ impl PropertyFactory {
         (token, distributor)
     }
 
+    /// Replaces the wasm hashes used for properties created from now on.
+    /// Already deployed properties are unaffected. Admin only.
+    pub fn set_wasm_hashes(
+        env: Env,
+        token_wasm_hash: BytesN<32>,
+        distributor_wasm_hash: BytesN<32>,
+    ) {
+        storage::admin(&env).require_auth();
+        storage::set_token_wasm_hash(&env, &token_wasm_hash);
+        storage::set_distributor_wasm_hash(&env, &distributor_wasm_hash);
+        storage::extend_instance(&env);
+        events::wasm_hashes_updated(&env, token_wasm_hash, distributor_wasm_hash);
+    }
+
     // Views
 
     /// The registry entry for `property_id`, if it was created here.
