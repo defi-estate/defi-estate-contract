@@ -10,4 +10,5 @@ pub enum Error {
     Overflow = 4,
     RecipientNotWhitelisted = 5,
     ClaimWindowOpen = 6,
+    NoPendingAdmin = 7,
 }

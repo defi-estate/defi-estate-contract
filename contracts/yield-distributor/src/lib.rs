@@ -160,10 +160,11 @@ impl YieldDistributor {
 
     /// Accepts a pending admin proposal. Must be called by the proposed account.
     pub fn accept_admin(env: Env) {
-        let new_admin = storage::pending_admin(&env);
+        let new_admin = storage::pending_admin(&env)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::NoPendingAdmin));
         new_admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &new_admin);
-        env.storage().instance().remove(&DataKey::PendingAdmin);
+        storage::clear_pending_admin(&env);
         events::admin_changed(&env, new_admin);
     }
 
