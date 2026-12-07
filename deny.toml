@@ -18,33 +18,29 @@ all-features = true
 # Advisories: known vulnerabilities (RustSec advisory database)
 # ---------------------------------------------------------------------------
 [advisories]
-# Fail the build if a dependency has a known security advisory.
-vulnerability = "deny"
-# Fail on unmaintained crates.
-unmaintained = "deny"
-# Fail on crates that have been yanked from crates.io.
+# Every vulnerability advisory fails the build (cargo-deny config v2 has no
+# per-kind switch for these). Unmaintained crates fail anywhere in the graph;
+# yanked crates fail too.
+unmaintained = "all"
 yanked = "deny"
-# Fail on advisories that have been withdrawn (kept strict for clarity).
 ignore = [
-    # No current findings are ignored. If an advisory must be temporarily
-    # ignored, add an entry here in the form:
-    #
-    #   "RUSTSEC-0000-0000", # <reason>; review by YYYY-MM-DD
-    #
-    # Every ignored advisory MUST have an inline comment explaining why it is
-    # safe to ignore and a review date by which it must be re-evaluated.
+    # The entries below reach us only through soroban-env-host, which the SDK
+    # pulls in for native test builds (`testutils`). None of them is compiled
+    # into the wasm contracts (`cargo tree --target wasm32v1-none` does not
+    # list them); on the network the contracts run inside the validators' host.
+    # They can only be fixed by a soroban-sdk release. Every entry has a
+    # review date by which it must be re-evaluated.
+    { id = "RUSTSEC-2024-0436", reason = "paste is an unmaintained proc-macro used at build time by soroban-env-host; review by 2027-03-01" },
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 via k256 in soroban-env-host, native test builds only; review by 2027-03-01" },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4 AVX-512 backend via soroban-env-host, native test builds only and the backend is not enabled; review by 2027-03-01" },
 ]
 
 # ---------------------------------------------------------------------------
 # Licenses: only permissive licenses are allowed
 # ---------------------------------------------------------------------------
 [licenses]
-# Fail on any license not explicitly allowed below.
-unlicensed = "deny"
-# Fail if a crate's license cannot be determined.
-allow-osi-fsf-free = "either"
-# Do not allow copyleft licenses by default.
-copyleft = "deny"
+# Any license not explicitly allowed below fails the build, including
+# unlicensed crates and copyleft licenses.
 # Confidence threshold for license detection.
 confidence-threshold = 0.8
 
@@ -60,6 +56,9 @@ allow = [
     "CC0-1.0",
     "Unlicense",
     "0BSD",
+    # wasmparser (used by soroban-env-host) ships under Apache-2.0 with the
+    # permissive LLVM exception.
+    "Apache-2.0 WITH LLVM-exception",
 ]
 
 # Per-crate license exceptions. Each entry must be justified with a comment.
@@ -80,6 +79,9 @@ exceptions = [
 multiple-versions = "warn"
 # Fail on wildcard version requirements in direct dependencies.
 wildcards = "deny"
+# The yield-distributor tests depend on property-token by path; workspace
+# crates are not published, so a path dependency without a version is fine.
+allow-wildcard-paths = true
 # Fail on dependencies that are explicitly banned.
 deny = [
     # No crates are currently banned.

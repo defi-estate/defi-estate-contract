@@ -24,10 +24,18 @@ pub struct Reclaimed {
 }
 
 #[contractevent]
+pub struct ClaimWindowChanged {
+    pub claim_window_secs: u64,
+}
+
+#[contractevent]
 pub struct AdminProposed {
     #[topic]
     pub new_admin: Address,
 }
+
+#[contractevent]
+pub struct AdminProposalCancelled {}
 
 #[contractevent]
 pub struct AdminChanged {
@@ -63,8 +71,16 @@ pub fn reclaimed(env: &Env, holder: Address, amount: i128) {
     Reclaimed { holder, amount }.publish(env);
 }
 
+pub fn claim_window_changed(env: &Env, claim_window_secs: u64) {
+    ClaimWindowChanged { claim_window_secs }.publish(env);
+}
+
 pub fn admin_proposed(env: &Env, new_admin: Address) {
     AdminProposed { new_admin }.publish(env);
+}
+
+pub fn admin_proposal_cancelled(env: &Env) {
+    AdminProposalCancelled {}.publish(env);
 }
 
 pub fn admin_changed(env: &Env, new_admin: Address) {

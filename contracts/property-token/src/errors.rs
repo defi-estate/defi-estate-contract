@@ -13,4 +13,6 @@ pub enum Error {
     HolderLimitExceeded = 7,
     AccountFrozen = 8,
     InsufficientAllowance = 9,
+    NoPendingAdmin = 10,
+    InvalidExpiration = 11,
 }

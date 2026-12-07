@@ -1,9 +1,16 @@
 extern crate std;
 
 use super::*;
-use soroban_sdk::testutils::Address as _;
+use crate::storage::TTL_EXTEND_TO;
+use soroban_sdk::testutils::{Address as _, Ledger as _};
+use soroban_sdk::IntoVal;
 
 /// Contract functions panic with typed errors, so `try_` calls surface them as host errors.
+/// The optimized build of this contract, used to exercise `upgrade`.
+/// Build it first with `cargo build --target wasm32v1-none --release`.
+const PROPERTY_TOKEN_WASM: &[u8] =
+    include_bytes!("../../../target/wasm32v1-none/release/property_token.wasm");
+
 fn err(e: Error) -> soroban_sdk::Error {
     soroban_sdk::Error::from_contract_error(e as u32)
 }
@@ -212,13 +219,14 @@ fn version_returns_crate_version() {
 #[test]
 fn admin_can_upgrade_contract() {
     let s = setup();
-    let new_wasm_hash = s.env.deployer().upload_contract_wasm(PropertyTokenWasm);
+    let new_wasm_hash = s.env.deployer().upload_contract_wasm(PROPERTY_TOKEN_WASM);
     s.client.upgrade(&new_wasm_hash);
     // Contract remains callable after the in-place upgrade.
     assert_eq!(s.client.version(), VERSION);
 }
 
 #[test]
+#[should_panic]
 fn non_admin_upgrade_fails() {
     let env = Env::default();
     let admin = Address::generate(&env);
@@ -233,7 +241,7 @@ fn non_admin_upgrade_fails() {
         ),
     );
     let client = PropertyTokenClient::new(&env, &id);
-    let new_wasm_hash = env.deployer().upload_contract_wasm(PropertyTokenWasm);
+    let new_wasm_hash = env.deployer().upload_contract_wasm(PROPERTY_TOKEN_WASM);
     // No mocked auths: the admin has not signed, so this must panic.
     client.upgrade(&new_wasm_hash);
 }
@@ -333,10 +341,7 @@ fn paused_blocks_mint_and_transfer() {
     s.client.mint(&alice, &10);
     s.client.pause();
     assert!(s.client.is_paused());
-    assert_eq!(
-        s.client.try_mint(&alice, &1),
-        Err(Ok(err(Error::Paused)))
-    );
+    assert_eq!(s.client.try_mint(&alice, &1), Err(Ok(err(Error::Paused))));
     assert_eq!(
         s.client.try_transfer(&alice, &bob, &1),
         Err(Ok(err(Error::Paused)))
@@ -393,7 +398,8 @@ fn unpause_requires_admin_auth() {
             String::from_str(&env, "prop-001"),
             String::from_str(&env, "Shares"),
             String::from_str(&env, "SHR"),
-            100i128),
+            100i128,
+        ),
     );
     let client = PropertyTokenClient::new(&env, &id);
     // No mocked auths: the admin has not signed, so this must panic.
@@ -456,7 +462,8 @@ fn bump_keeps_balances_live_past_original_ttl() {
         .ledger()
         .set_sequence_number(s.env.ledger().sequence() + TTL_EXTEND_TO + 1);
 
-    s.client.bump(&Vec::from_array(&s.env, [alice.clone(), bob.clone()]));
+    s.client
+        .bump(&Vec::from_array(&s.env, [alice.clone(), bob.clone()]));
 
     // Entries are still live and readable after the bump.
     assert_eq!(s.client.balance(&alice), 600);
@@ -520,8 +527,9 @@ fn transfer_at_holder_limit_succeeds() {
     let s = setup();
     let alice = investor(&s);
     let bob = investor(&s);
-    s.client.set_max_per_holder(&Some(100));
     s.client.mint(&alice, &200);
+    // The cap is set after minting, so alice may already hold more than it.
+    s.client.set_max_per_holder(&Some(100));
     s.client.transfer(&alice, &bob, &100);
     assert_eq!(s.client.balance(&bob), 100);
 }
@@ -531,9 +539,9 @@ fn transfer_over_holder_limit_fails() {
     let s = setup();
     let alice = investor(&s);
     let bob = investor(&s);
-    s.client.set_max_per_holder(&Some(100));
     s.client.mint(&alice, &200);
     s.client.mint(&bob, &50);
+    s.client.set_max_per_holder(&Some(100));
     assert_eq!(
         s.client.try_transfer(&alice, &bob, &51),
         Err(Ok(err(Error::HolderLimitExceeded)))
@@ -678,4 +686,49 @@ fn recover_requires_admin_auth() {
     let client = PropertyTokenClient::new(&env, &id);
     // No mocked auths: the admin has not signed, so this must panic.
     client.recover(&Address::generate(&env), &Address::generate(&env), &1);
+}
+
+#[test]
+fn cancel_admin_proposal_emits_event() {
+    use soroban_sdk::testutils::Events as _;
+    let s = setup();
+    s.client.propose_admin(&Address::generate(&s.env));
+    s.client.cancel_admin_proposal();
+    let events = s.env.events().all();
+    assert_eq!(events.events().len(), 1);
+}
+
+#[test]
+fn accept_admin_without_proposal_fails() {
+    let s = setup();
+    assert_eq!(
+        s.client.try_accept_admin(),
+        Err(Ok(err(Error::NoPendingAdmin)))
+    );
+}
+
+#[test]
+fn approve_with_past_expiration_fails() {
+    let s = setup();
+    let alice = investor(&s);
+    let bob = investor(&s);
+    s.env.ledger().set_sequence_number(100);
+    assert_eq!(
+        s.client.try_approve(&alice, &bob, &10, &99),
+        Err(Ok(err(Error::InvalidExpiration)))
+    );
+    // Revoking (amount 0) is allowed with any expiration.
+    s.client.approve(&alice, &bob, &0, &0);
+    assert_eq!(s.client.allowance(&alice, &bob), 0);
+}
+
+#[test]
+fn approve_rejects_negative_amount() {
+    let s = setup();
+    let alice = investor(&s);
+    let bob = investor(&s);
+    assert_eq!(
+        s.client.try_approve(&alice, &bob, &-1, &1_000),
+        Err(Ok(err(Error::InvalidAmount)))
+    );
 }

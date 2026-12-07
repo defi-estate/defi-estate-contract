@@ -1,85 +1,118 @@
-use soroban_sdk::{contracttype, Address, Env, String, Vec};
+use soroban_sdk::{contracttype, Address, BytesN, Env, String};
 
-/// Persistent/instance storage keys for the property factory.
+/// About 30 days at 5 second ledgers, matching the child contracts.
+const TTL_EXTEND_TO: u32 = 518_400;
+const TTL_THRESHOLD: u32 = TTL_EXTEND_TO - 17_280;
+
+/// Storage keys for the property factory.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DataKey {
     /// The factory admin (instance storage).
     Admin,
+    /// Proposed successor admin, until accepted (instance storage).
+    PendingAdmin,
     /// Uploaded wasm hash of the property-token contract (instance storage).
     TokenWasmHash,
     /// Uploaded wasm hash of the yield-distributor contract (instance storage).
     DistributorWasmHash,
+    /// Number of properties created (instance storage).
+    PropertyCount,
     /// Registry entry for a property id (persistent storage).
     Property(String),
-    /// Ordered list of all property ids (persistent storage).
-    PropertyIds,
-    /// Number of properties created (persistent storage).
-    PropertyCount,
+    /// Property id at a creation-order index (persistent storage).
+    PropertyIdAt(u32),
 }
 
-/// A registry entry holding the deployed child contract addresses.
+/// A registry entry describing one property and its deployed contracts.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PropertyEntry {
+    pub property_id: String,
+    /// The `property-token` contract.
     pub token: Address,
+    /// The `yield-distributor` contract.
     pub distributor: Address,
+    pub name: String,
+    pub symbol: String,
+    pub max_supply: i128,
+    pub payout_token: Address,
 }
 
-/// TTL bump amount (in ledgers) applied to persistent entries.
-const PERSISTENT_TTL_THRESHOLD: u32 = 100;
-const PERSISTENT_TTL_EXTEND: u32 = 1000;
-
-// ---------------------------------------------------------------------------
-// Admin
-// ---------------------------------------------------------------------------
-
-pub fn has_admin(env: &Env) -> bool {
-    env.storage().instance().has(&DataKey::Admin)
-}
-
-pub fn get_admin(env: &Env) -> Address {
+pub fn extend_instance(env: &Env) {
     env.storage()
         .instance()
-        .get(&DataKey::Admin)
-        .expect("admin not set")
+        .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+fn extend_persistent(env: &Env, key: &DataKey) {
+    env.storage()
+        .persistent()
+        .extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+// Admin
+
+pub fn admin(env: &Env) -> Address {
+    env.storage().instance().get(&DataKey::Admin).unwrap()
 }
 
 pub fn set_admin(env: &Env, admin: &Address) {
     env.storage().instance().set(&DataKey::Admin, admin);
 }
 
-// ---------------------------------------------------------------------------
-// Wasm hashes
-// ---------------------------------------------------------------------------
+pub fn pending_admin(env: &Env) -> Option<Address> {
+    env.storage().instance().get(&DataKey::PendingAdmin)
+}
 
-pub fn get_token_wasm_hash(env: &Env) -> soroban_sdk::BytesN<32> {
+pub fn set_pending_admin(env: &Env, admin: &Address) {
+    env.storage().instance().set(&DataKey::PendingAdmin, admin);
+}
+
+pub fn clear_pending_admin(env: &Env) {
+    env.storage().instance().remove(&DataKey::PendingAdmin);
+}
+
+// Wasm hashes
+
+pub fn token_wasm_hash(env: &Env) -> BytesN<32> {
     env.storage()
         .instance()
         .get(&DataKey::TokenWasmHash)
-        .expect("token wasm hash not set")
+        .unwrap()
 }
 
-pub fn set_token_wasm_hash(env: &Env, hash: &soroban_sdk::BytesN<32>) {
+pub fn set_token_wasm_hash(env: &Env, hash: &BytesN<32>) {
     env.storage().instance().set(&DataKey::TokenWasmHash, hash);
 }
 
-pub fn get_distributor_wasm_hash(env: &Env) -> soroban_sdk::BytesN<32> {
+pub fn distributor_wasm_hash(env: &Env) -> BytesN<32> {
     env.storage()
         .instance()
         .get(&DataKey::DistributorWasmHash)
-        .expect("distributor wasm hash not set")
+        .unwrap()
 }
 
-pub fn set_distributor_wasm_hash(env: &Env, hash: &soroban_sdk::BytesN<32>) {
+pub fn set_distributor_wasm_hash(env: &Env, hash: &BytesN<32>) {
     env.storage()
         .instance()
         .set(&DataKey::DistributorWasmHash, hash);
 }
 
-// ---------------------------------------------------------------------------
-// Property registry
-// ---------------------------------------------------------------------------
+// Registry
+
+pub fn property_count(env: &Env) -> u32 {
+    env.storage()
+        .instance()
+        .get(&DataKey::PropertyCount)
+        .unwrap_or(0)
+}
+
+pub fn set_property_count(env: &Env, count: u32) {
+    env.storage()
+        .instance()
+        .set(&DataKey::PropertyCount, &count);
+}
 
 pub fn has_property(env: &Env, property_id: &String) -> bool {
     env.storage()
@@ -87,118 +120,32 @@ pub fn has_property(env: &Env, property_id: &String) -> bool {
         .has(&DataKey::Property(property_id.clone()))
 }
 
-pub fn get_property(env: &Env, property_id: &String) -> Option<PropertyEntry> {
+pub fn property(env: &Env, property_id: &String) -> Option<PropertyEntry> {
     let key = DataKey::Property(property_id.clone());
     let entry: Option<PropertyEntry> = env.storage().persistent().get(&key);
     if entry.is_some() {
-        env.storage().persistent().extend_ttl(
-            &key,
-            PERSISTENT_TTL_THRESHOLD,
-            PERSISTENT_TTL_EXTEND,
-        );
+        extend_persistent(env, &key);
     }
     entry
 }
 
-pub fn set_property(env: &Env, property_id: &String, entry: &PropertyEntry) {
-    let key = DataKey::Property(property_id.clone());
+pub fn set_property(env: &Env, entry: &PropertyEntry) {
+    let key = DataKey::Property(entry.property_id.clone());
     env.storage().persistent().set(&key, entry);
-    env.storage().persistent().extend_ttl(
-        &key,
-        PERSISTENT_TTL_THRESHOLD,
-        PERSISTENT_TTL_EXTEND,
-    );
+    extend_persistent(env, &key);
 }
 
-// ---------------------------------------------------------------------------
-// Property id list & count
-// ---------------------------------------------------------------------------
-
-pub fn get_property_ids(env: &Env) -> Vec<String> {
-    let key = DataKey::PropertyIds;
-    let ids: Option<Vec<String>> = env.storage().persistent().get(&key);
-    match ids {
-        Some(ids) => {
-            env.storage().persistent().extend_ttl(
-                &key,
-                PERSISTENT_TTL_THRESHOLD,
-                PERSISTENT_TTL_EXTEND,
-            );
-            ids
-        }
-        None => Vec::new(env),
+pub fn property_id_at(env: &Env, index: u32) -> Option<String> {
+    let key = DataKey::PropertyIdAt(index);
+    let id: Option<String> = env.storage().persistent().get(&key);
+    if id.is_some() {
+        extend_persistent(env, &key);
     }
+    id
 }
 
-pub fn set_property_ids(env: &Env, ids: &Vec<String>) {
-    let key = DataKey::PropertyIds;
-    env.storage().persistent().set(&key, ids);
-    env.storage().persistent().extend_ttl(
-        &key,
-        PERSISTENT_TTL_THRESHOLD,
-        PERSISTENT_TTL_EXTEND,
-    );
-}
-
-/// Append a property id to the ordered list.
-pub fn append_property_id(env: &Env, property_id: &String) {
-    let mut ids = get_property_ids(env);
-    ids.push_back(property_id.clone());
-    set_property_ids(env, &ids);
-}
-
-pub fn get_property_count(env: &Env) -> u32 {
-    let key = DataKey::PropertyCount;
-    let count: Option<u32> = env.storage().persistent().get(&key);
-    match count {
-        Some(count) => {
-            env.storage().persistent().extend_ttl(
-                &key,
-                PERSISTENT_TTL_THRESHOLD,
-                PERSISTENT_TTL_EXTEND,
-            );
-            count
-        }
-        None => 0,
-    }
-}
-
-pub fn set_property_count(env: &Env, count: u32) {
-    let key = DataKey::PropertyCount;
-    env.storage().persistent().set(&key, &count);
-    env.storage().persistent().extend_ttl(
-        &key,
-        PERSISTENT_TTL_THRESHOLD,
-        PERSISTENT_TTL_EXTEND,
-    );
-}
-
-pub fn increment_property_count(env: &Env) -> u32 {
-    let count = get_property_count(env) + 1;
-    set_property_count(env, count);
-    count
-}
-
-/// Read a paginated slice of the ordered property id list.
-///
-/// `start` is the zero-based index to begin at; `limit` is the maximum number
-/// of ids to return. Out-of-range values yield an empty vector.
-pub fn list_property_ids(env: &Env, start: u32, limit: u32) -> Vec<String> {
-    let ids = get_property_ids(env);
-    let total = ids.len();
-    let mut result = Vec::new(env);
-
-    if start >= total || limit == 0 {
-        return result;
-    }
-
-    let end = core::cmp::min(start.saturating_add(limit), total);
-    let mut i = start;
-    while i < end {
-        if let Some(id) = ids.get(i) {
-            result.push_back(id);
-        }
-        i += 1;
-    }
-    result
+pub fn set_property_id_at(env: &Env, index: u32, property_id: &String) {
+    let key = DataKey::PropertyIdAt(index);
+    env.storage().persistent().set(&key, property_id);
+    extend_persistent(env, &key);
 }

@@ -22,10 +22,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Check formatting
         run: cargo fmt --all -- --check
-      - name: Clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
-      - name: Test
-        run: cargo test
+      # Built before clippy and tests: the factory and upgrade tests load the
+      # optimized contracts from target/wasm32v1-none/release.
       - name: Build WASM
         run: |
           cargo build --target wasm32v1-none --release
@@ -37,19 +35,30 @@ jobs:
               exit 1
             fi
           done
+      - name: Clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Test
+        run: cargo test
       - uses: actions/upload-artifact@v4
         with:
           name: contracts-wasm
           path: target/wasm32v1-none/release/*.wasm
+      # Prebuilt release binary: building from source needs libdbus/libudev
+      # headers and takes over ten minutes.
       - name: Install Stellar CLI
+        env:
+          STELLAR_CLI_VERSION: 30.0.1
         run: |
-          cargo install --locked stellar-cli --features opt
-          stellar --version
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            | tar -xz -C "$HOME/.local/bin" stellar
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/stellar" --version
       - name: Generate TypeScript bindings
         run: |
-          for contract in property-token yield-distributor; do
+          for contract in property-token yield-distributor property-factory; do
             stellar contract bindings typescript \
-              --wasm "target/wasm32v1-none/release/${contract}.wasm" \
+              --wasm "target/wasm32v1-none/release/${contract//-/_}.wasm" \
               --output-dir "bindings/${contract}"
           done
       - uses: actions/upload-artifact@v4
@@ -79,8 +88,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: llvm-tools-preview
+          targets: wasm32v1-none
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-llvm-cov
+      - name: Build WASM fixtures
+        run: cargo build --target wasm32v1-none --release
       - name: Generate coverage report
         run: cargo llvm-cov --lcov --output-path lcov.info --fail-under-lines 85
       - uses: actions/upload-artifact@v4

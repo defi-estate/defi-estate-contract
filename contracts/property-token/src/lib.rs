@@ -66,11 +66,8 @@ impl PropertyToken {
                 panic_with_error!(&env, Error::InvalidAmount);
             }
         }
-        match &max_per_holder {
-            Some(limit) => env.storage().instance().set(&DataKey::MaxPerHolder, limit),
-            None => env.storage().instance().remove(&DataKey::MaxPerHolder),
-        }
-        events::max_per_holder_updated(&env, max_per_holder);
+        storage::set_max_per_holder(&env, max_per_holder);
+        events::max_per_holder_changed(&env, max_per_holder);
     }
 
     /// Freezes a single account: it can neither send nor receive shares.
@@ -117,7 +114,7 @@ impl PropertyToken {
             panic_with_error!(&env, Error::MaxSupplyExceeded);
         }
         env.storage().instance().set(&DataKey::TotalSupply, &supply);
-        storage::set_balance(&env, &to, storage::balance(&env, &to) + amount);
+        credit(&env, &to, amount);
         storage::extend_instance(&env);
         events::mint(&env, to, amount);
     }
@@ -130,19 +127,19 @@ impl PropertyToken {
 
     pub fn pause(env: Env) {
         storage::admin(&env).require_auth();
-        env.storage().instance().set(&DataKey::Paused, &true);
+        storage::set_paused(&env, true);
         events::paused(&env);
     }
 
     pub fn unpause(env: Env) {
         storage::admin(&env).require_auth();
-        env.storage().instance().set(&DataKey::Paused, &false);
+        storage::set_paused(&env, false);
         events::unpaused(&env);
     }
 
     pub fn propose_admin(env: Env, new_admin: Address) {
         storage::admin(&env).require_auth();
-        env.storage().instance().set(&DataKey::PendingAdmin, &new_admin);
+        storage::set_pending_admin(&env, &new_admin);
         events::admin_proposed(&env, new_admin);
     }
 
@@ -151,13 +148,14 @@ impl PropertyToken {
             .unwrap_or_else(|| panic_with_error!(&env, Error::NoPendingAdmin));
         pending.require_auth();
         env.storage().instance().set(&DataKey::Admin, &pending);
-        env.storage().instance().remove(&DataKey::PendingAdmin);
+        storage::clear_pending_admin(&env);
         events::admin_changed(&env, pending);
     }
 
     pub fn cancel_admin_proposal(env: Env) {
         storage::admin(&env).require_auth();
-        env.storage().instance().remove(&DataKey::PendingAdmin);
+        storage::clear_pending_admin(&env);
+        events::admin_proposal_cancelled(&env);
     }
 
     /// Replaces the contract code in place. Admin only.
@@ -183,12 +181,22 @@ impl PropertyToken {
         events::transfer(&env, from, to, amount);
     }
 
-    pub fn approve(env: Env, from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
+    pub fn approve(
+        env: Env,
+        from: Address,
+        spender: Address,
+        amount: i128,
+        expiration_ledger: u32,
+    ) {
         from.require_auth();
         if amount < 0 {
             panic_with_error!(&env, Error::InvalidAmount);
         }
-        storage::set_allowance(&env, &from, &spender, amount, expiration_ledger);
+        // SEP-41: a non-zero allowance must not already be expired.
+        if amount > 0 && expiration_ledger < env.ledger().sequence() {
+            panic_with_error!(&env, Error::InvalidExpiration);
+        }
+        storage::approve(&env, &from, &spender, amount, expiration_ledger);
         events::approve(&env, from, spender, amount, expiration_ledger);
     }
 
@@ -326,7 +334,15 @@ fn move_shares(env: &Env, from: &Address, to: &Address, amount: i128) {
         panic_with_error!(env, Error::InsufficientBalance);
     }
     storage::set_balance(env, from, from_balance - amount);
-    storage::set_balance(env, to, storage::balance(env, to) + amount);
+    credit(env, to, amount);
+}
+
+/// Adds `amount` to `account`'s balance, failing with `Overflow`.
+fn credit(env: &Env, account: &Address, amount: i128) {
+    let balance = storage::balance(env, account)
+        .checked_add(amount)
+        .unwrap_or_else(|| panic_with_error!(env, Error::Overflow));
+    storage::set_balance(env, account, balance);
 }
 
 fn burn_shares(env: &Env, from: &Address, amount: i128) {
@@ -335,7 +351,9 @@ fn burn_shares(env: &Env, from: &Address, amount: i128) {
         panic_with_error!(env, Error::InsufficientBalance);
     }
     storage::set_balance(env, from, from_balance - amount);
-    let supply = storage::total_supply(env) - amount;
+    let supply = storage::total_supply(env)
+        .checked_sub(amount)
+        .unwrap_or_else(|| panic_with_error!(env, Error::Overflow));
     env.storage().instance().set(&DataKey::TotalSupply, &supply);
     storage::extend_instance(env);
     events::burn(env, from.clone(), amount);

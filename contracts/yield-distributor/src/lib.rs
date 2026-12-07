@@ -9,6 +9,7 @@
 
 mod errors;
 mod events;
+mod share_token;
 mod storage;
 
 #[cfg(test)]
@@ -18,6 +19,7 @@ mod test;
 
 pub use errors::Error;
 
+use share_token::ShareTokenClient;
 use soroban_sdk::{
     contract, contractimpl, panic_with_error, token, Address, BytesN, Env, Map, Vec,
 };
@@ -25,8 +27,10 @@ use storage::DataKey;
 
 pub use storage::RoundInfo;
 
-/// Upper bound on allocations per call, to stay well inside the resource limits.
-pub const MAX_ALLOCATIONS: u32 = 100;
+/// Upper bound on allocations per call. Each recipient adds about five ledger
+/// entries to the footprint (network limit: 100 per transaction), so 16 keeps
+/// one call inside the limits with headroom; see `docs/contracts.md`.
+pub const MAX_ALLOCATIONS: u32 = 16;
 
 /// Crate version, exposed through the `version` view.
 pub const VERSION: u32 = 1;
@@ -47,11 +51,11 @@ impl YieldDistributor {
         s.set(&DataKey::Admin, &admin);
         s.set(&DataKey::PayoutToken, &payout_token);
         s.set(&DataKey::ShareToken, &share_token);
-        s.set(&DataKey::ClaimWindowSecs, &claim_window_secs);
         s.set(&DataKey::Round, &0u32);
         s.set(&DataKey::TotalDistributed, &0i128);
         s.set(&DataKey::TotalClaimed, &0i128);
         s.set(&DataKey::TotalReclaimed, &0i128);
+        storage::set_claim_window_secs(&env, claim_window_secs);
     }
 
     /// Credits each holder with their allocation and pulls the total from the admin.
@@ -64,7 +68,7 @@ impl YieldDistributor {
             panic_with_error!(&env, Error::InvalidAllocations);
         }
 
-        let share_token = token::Client::new(&env, &storage::share_token(&env));
+        let share_token = ShareTokenClient::new(&env, &storage::share_token(&env));
 
         let mut total: i128 = 0;
         for (holder, amount) in allocations.iter() {
@@ -137,6 +141,7 @@ impl YieldDistributor {
         }
 
         storage::set_claimable(&env, &holder, 0);
+        storage::clear_last_credit(&env, &holder);
         storage::add_total(&env, DataKey::TotalReclaimed, amount);
 
         token::Client::new(&env, &storage::payout_token(&env)).transfer(
@@ -148,27 +153,39 @@ impl YieldDistributor {
         amount
     }
 
+    /// Changes how long holders have to claim before `reclaim` is allowed.
+    /// Applies to existing balances too, measured from their last credit.
+    /// Admin only.
+    pub fn set_claim_window(env: Env, claim_window_secs: u64) {
+        storage::admin(&env).require_auth();
+        storage::set_claim_window_secs(&env, claim_window_secs);
+        storage::extend_instance(&env);
+        events::claim_window_changed(&env, claim_window_secs);
+    }
+
     /// Proposes `new_admin` as the successor. The current admin stays in place
     /// until the proposed account calls `accept_admin`.
     pub fn propose_admin(env: Env, new_admin: Address) {
         storage::admin(&env).require_auth();
-        env.storage().instance().set(&DataKey::PendingAdmin, &new_admin);
+        storage::set_pending_admin(&env, &new_admin);
         events::admin_proposed(&env, new_admin);
     }
 
     /// Accepts a pending admin proposal. Must be called by the proposed account.
     pub fn accept_admin(env: Env) {
-        let new_admin = storage::pending_admin(&env);
+        let new_admin = storage::pending_admin(&env)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::NoPendingAdmin));
         new_admin.require_auth();
         env.storage().instance().set(&DataKey::Admin, &new_admin);
-        env.storage().instance().remove(&DataKey::PendingAdmin);
+        storage::clear_pending_admin(&env);
         events::admin_changed(&env, new_admin);
     }
 
     /// Cancels a pending admin proposal. Only the current admin may do this.
     pub fn cancel_admin_proposal(env: Env) {
         storage::admin(&env).require_auth();
-        env.storage().instance().remove(&DataKey::PendingAdmin);
+        storage::clear_pending_admin(&env);
+        events::admin_proposal_cancelled(&env);
     }
 
     /// Extends the TTL of the instance and of each account's claimable entry.
@@ -232,7 +249,7 @@ impl YieldDistributor {
     }
 
     pub fn pending_admin(env: Env) -> Option<Address> {
-        env.storage().instance().get(&DataKey::PendingAdmin)
+        storage::pending_admin(&env)
     }
 }
 
@@ -244,6 +261,7 @@ impl YieldDistributor {
             panic_with_error!(env, Error::NothingToClaim);
         }
         storage::set_claimable(env, holder, 0);
+        storage::clear_last_credit(env, holder);
         storage::add_total(env, DataKey::TotalClaimed, amount);
 
         token::Client::new(env, &storage::payout_token(env)).transfer(

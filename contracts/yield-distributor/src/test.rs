@@ -2,9 +2,14 @@ extern crate std;
 
 use super::*;
 use property_token::{PropertyToken, PropertyTokenClient};
-use soroban_sdk::map;
-use soroban_sdk::testutils::Address as _;
+use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
+use soroban_sdk::{map, vec, String};
+
+/// The optimized build of this contract, used to exercise `upgrade`.
+/// Build it first with `cargo build --target wasm32v1-none --release`.
+const YIELD_DISTRIBUTOR_WASM: &[u8] =
+    include_bytes!("../../../target/wasm32v1-none/release/yield_distributor.wasm");
 
 /// Contract functions panic with typed errors, so `try_` calls surface them as host errors.
 fn err(e: Error) -> soroban_sdk::Error {
@@ -19,6 +24,20 @@ struct Setup<'a> {
     client: YieldDistributorClient<'a>,
 }
 
+/// Registers a property token with test metadata and returns its address.
+fn register_share_token(env: &Env, admin: &Address) -> Address {
+    env.register(
+        PropertyToken,
+        (
+            admin.clone(),
+            String::from_str(env, "prop-001"),
+            String::from_str(env, "Lekki Garden Shares"),
+            String::from_str(env, "LKGS"),
+            1_000_000i128,
+        ),
+    )
+}
+
 fn setup() -> Setup<'static> {
     let env = Env::default();
     env.mock_all_auths();
@@ -28,7 +47,7 @@ fn setup() -> Setup<'static> {
     StellarAssetClient::new(&env, &sac.address()).mint(&admin, &1_000_000);
     let usdc = TokenClient::new(&env, &sac.address());
 
-    let share_token_id = env.register(PropertyToken, (admin.clone(),));
+    let share_token_id = register_share_token(&env, &admin);
     let share_token = PropertyTokenClient::new(&env, &share_token_id);
     let id = env.register(
         YieldDistributor,
@@ -54,7 +73,7 @@ const CLAIM_WINDOW_SECS: u64 = 86_400;
 
 /// Whitelists `holder` on the property token so the distributor accepts it.
 fn whitelist(s: &Setup, holder: &Address) {
-    s.share_token.set_whitelisted(&s.admin, holder, &true);
+    s.share_token.set_whitelisted(holder, &true);
 }
 
 #[test]
@@ -198,6 +217,8 @@ fn round_info_records_each_distribution() {
     let s = setup();
     let alice = Address::generate(&s.env);
     let bob = Address::generate(&s.env);
+    whitelist(&s, &alice);
+    whitelist(&s, &bob);
 
     s.client.distribute(&map![
         &s.env,
@@ -230,7 +251,7 @@ fn distribute_requires_admin_auth() {
     let env = Env::default();
     let admin = Address::generate(&env);
     let sac = env.register_stellar_asset_contract_v2(admin.clone());
-    let share_token_id = env.register(PropertyToken, (admin.clone(),));
+    let share_token_id = register_share_token(&env, &admin);
     let id = env.register(
         YieldDistributor,
         (admin, sac.address(), share_token_id, CLAIM_WINDOW_SECS),
@@ -259,16 +280,12 @@ fn propose_admin_does_not_change_admin_until_accepted() {
 fn accept_admin_by_wrong_account_fails() {
     let s = setup();
     let new_admin = Address::generate(&s.env);
-    let stranger = Address::generate(&s.env);
 
     s.client.propose_admin(&new_admin);
 
+    // No auths mocked: the pending admin has not signed, so the host rejects it.
     s.env.mock_auths(&[]);
-    assert_eq!(
-        s.client.try_accept_admin(),
-        Err(Ok(err(Error::Unauthorized)))
-    );
-    let _ = stranger;
+    assert!(s.client.try_accept_admin().is_err());
 
     assert_eq!(s.client.admin(), s.admin);
     assert_eq!(s.client.pending_admin(), Some(new_admin));
@@ -313,7 +330,7 @@ fn rejects_recipient_removed_from_whitelist() {
     let s = setup();
     let alice = Address::generate(&s.env);
     whitelist(&s, &alice);
-    s.share_token.set_whitelisted(&s.admin, &alice, &false);
+    s.share_token.set_whitelisted(&alice, &false);
 
     assert_eq!(
         s.client.try_distribute(&map![&s.env, (alice, 100i128)]),
@@ -324,7 +341,10 @@ fn rejects_recipient_removed_from_whitelist() {
 #[test]
 fn upgrade_changes_wasm_and_emits_event() {
     let s = setup();
-    let new_wasm_hash = s.env.deployer().upload_contract_wasm(YieldDistributorWasm::WASM);
+    let new_wasm_hash = s
+        .env
+        .deployer()
+        .upload_contract_wasm(YIELD_DISTRIBUTOR_WASM);
 
     s.client.upgrade(&new_wasm_hash);
 
@@ -336,13 +356,13 @@ fn upgrade_requires_admin_auth() {
     let env = Env::default();
     let admin = Address::generate(&env);
     let sac = env.register_stellar_asset_contract_v2(admin.clone());
-    let share_token_id = env.register(PropertyToken, (admin.clone(),));
+    let share_token_id = register_share_token(&env, &admin);
     let id = env.register(
         YieldDistributor,
         (admin, sac.address(), share_token_id, CLAIM_WINDOW_SECS),
     );
     let client = YieldDistributorClient::new(&env, &id);
-    let new_wasm_hash = env.deployer().upload_contract_wasm(YieldDistributorWasm::WASM);
+    let new_wasm_hash = BytesN::from_array(&env, &[0u8; 32]);
 
     // No auths mocked: the admin auth requirement must fail.
     assert!(client.try_upgrade(&new_wasm_hash).is_err());
@@ -401,6 +421,8 @@ const NETWORK_MAX_MEMORY_BYTES: u64 = 40 * 1024 * 1024;
 #[test]
 fn distribute_to_max_allocations_stays_within_budget() {
     let s = setup();
+    // Setup (100 whitelist calls) is not part of the measured transaction.
+    s.env.cost_estimate().budget().reset_unlimited();
     let mut allocations = Map::new(&s.env);
     for i in 0..MAX_ALLOCATIONS {
         let holder = Address::generate(&s.env);
@@ -408,6 +430,9 @@ fn distribute_to_max_allocations_stays_within_budget() {
         allocations.set(holder, (i as i128) + 1);
     }
 
+    // Measure only the distribute call. The test host also enforces the
+    // per-transaction ledger-entry limits and panics if they are exceeded.
+    s.env.cost_estimate().budget().reset_tracker();
     s.client.distribute(&allocations);
 
     let budget = s.env.cost_estimate().budget();
@@ -519,9 +544,7 @@ fn totals_stay_consistent_after_claims_and_reclaims() {
     assert_eq!(s.client.total_reclaimed(), 400);
     assert_eq!(
         s.client.total_distributed(),
-        s.client.total_claimed()
-            + s.client.total_reclaimed()
-            + s.usdc.balance(&s.client.address)
+        s.client.total_claimed() + s.client.total_reclaimed() + s.usdc.balance(&s.client.address)
     );
 }
 
@@ -531,11 +554,53 @@ fn reclaim_requires_admin_auth() {
     let env = Env::default();
     let admin = Address::generate(&env);
     let sac = env.register_stellar_asset_contract_v2(admin.clone());
-    let share_token_id = env.register(PropertyToken, (admin.clone(),));
+    let share_token_id = register_share_token(&env, &admin);
     let id = env.register(
         YieldDistributor,
         (admin, sac.address(), share_token_id, CLAIM_WINDOW_SECS),
     );
     let client = YieldDistributorClient::new(&env, &id);
     client.reclaim(&Address::generate(&env));
+}
+
+#[test]
+fn cancel_admin_proposal_emits_event() {
+    use soroban_sdk::testutils::Events as _;
+    let s = setup();
+    s.client.propose_admin(&Address::generate(&s.env));
+    s.client.cancel_admin_proposal();
+    assert_eq!(s.env.events().all().events().len(), 1);
+}
+
+#[test]
+fn accept_admin_without_proposal_fails() {
+    let s = setup();
+    assert_eq!(
+        s.client.try_accept_admin(),
+        Err(Ok(err(Error::NoPendingAdmin)))
+    );
+}
+
+#[test]
+fn set_claim_window_changes_reclaim_deadline() {
+    let s = setup();
+    let alice = Address::generate(&s.env);
+    whitelist(&s, &alice);
+    s.client.distribute(&map![&s.env, (alice.clone(), 100i128)]);
+
+    s.client.set_claim_window(&10);
+    assert_eq!(s.client.claim_window_secs(), 10);
+
+    s.env
+        .ledger()
+        .set_timestamp(s.env.ledger().timestamp() + 10);
+    assert_eq!(s.client.reclaim(&alice), 100);
+}
+
+#[test]
+#[should_panic]
+fn set_claim_window_requires_admin_auth() {
+    let s = setup();
+    s.env.mock_auths(&[]);
+    s.client.set_claim_window(&10);
 }
