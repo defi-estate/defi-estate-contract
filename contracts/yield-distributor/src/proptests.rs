@@ -11,7 +11,10 @@
 //! well under 60 seconds in CI. On failure, proptest shrinks the input to a
 //! minimal reproducing sequence and prints it.
 
+extern crate std;
+
 use proptest::prelude::*;
+use std::vec::Vec;
 
 /// A single operation in a random sequence.
 #[derive(Clone, Debug)]
