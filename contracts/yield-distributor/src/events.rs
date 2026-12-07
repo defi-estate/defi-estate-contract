@@ -30,6 +30,9 @@ pub struct AdminProposed {
 }
 
 #[contractevent]
+pub struct AdminProposalCancelled {}
+
+#[contractevent]
 pub struct AdminChanged {
     #[topic]
     pub new_admin: Address,
@@ -65,6 +68,10 @@ pub fn reclaimed(env: &Env, holder: Address, amount: i128) {
 
 pub fn admin_proposed(env: &Env, new_admin: Address) {
     AdminProposed { new_admin }.publish(env);
+}
+
+pub fn admin_proposal_cancelled(env: &Env) {
+    AdminProposalCancelled {}.publish(env);
 }
 
 pub fn admin_changed(env: &Env, new_admin: Address) {

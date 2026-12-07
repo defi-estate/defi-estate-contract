@@ -561,3 +561,21 @@ fn reclaim_requires_admin_auth() {
     let client = YieldDistributorClient::new(&env, &id);
     client.reclaim(&Address::generate(&env));
 }
+
+#[test]
+fn cancel_admin_proposal_emits_event() {
+    use soroban_sdk::testutils::Events as _;
+    let s = setup();
+    s.client.propose_admin(&Address::generate(&s.env));
+    s.client.cancel_admin_proposal();
+    assert_eq!(s.env.events().all().events().len(), 1);
+}
+
+#[test]
+fn accept_admin_without_proposal_fails() {
+    let s = setup();
+    assert_eq!(
+        s.client.try_accept_admin(),
+        Err(Ok(err(Error::NoPendingAdmin)))
+    );
+}
