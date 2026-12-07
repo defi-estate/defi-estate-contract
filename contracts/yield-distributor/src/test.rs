@@ -418,6 +418,8 @@ const NETWORK_MAX_MEMORY_BYTES: u64 = 40 * 1024 * 1024;
 #[test]
 fn distribute_to_max_allocations_stays_within_budget() {
     let s = setup();
+    // Setup (100 whitelist calls) is not part of the measured transaction.
+    s.env.cost_estimate().budget().reset_unlimited();
     let mut allocations = Map::new(&s.env);
     for i in 0..MAX_ALLOCATIONS {
         let holder = Address::generate(&s.env);
@@ -425,6 +427,9 @@ fn distribute_to_max_allocations_stays_within_budget() {
         allocations.set(holder, (i as i128) + 1);
     }
 
+    // Measure only the distribute call. The test host also enforces the
+    // per-transaction ledger-entry limits and panics if they are exceeded.
+    s.env.cost_estimate().budget().reset_tracker();
     s.client.distribute(&allocations);
 
     let budget = s.env.cost_estimate().budget();

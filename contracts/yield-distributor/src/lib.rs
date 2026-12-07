@@ -27,8 +27,10 @@ use storage::DataKey;
 
 pub use storage::RoundInfo;
 
-/// Upper bound on allocations per call, to stay well inside the resource limits.
-pub const MAX_ALLOCATIONS: u32 = 100;
+/// Upper bound on allocations per call. Each recipient adds about five ledger
+/// entries to the footprint (network limit: 100 per transaction), so 16 keeps
+/// one call inside the limits with headroom; see `docs/contracts.md`.
+pub const MAX_ALLOCATIONS: u32 = 16;
 
 /// Crate version, exposed through the `version` view.
 pub const VERSION: u32 = 1;
