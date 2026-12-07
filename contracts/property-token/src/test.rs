@@ -6,6 +6,11 @@ use crate::storage::TTL_EXTEND_TO;
 use soroban_sdk::IntoVal;
 
 /// Contract functions panic with typed errors, so `try_` calls surface them as host errors.
+/// The optimized build of this contract, used to exercise `upgrade`.
+/// Build it first with `cargo build --target wasm32v1-none --release`.
+const PROPERTY_TOKEN_WASM: &[u8] =
+    include_bytes!("../../../target/wasm32v1-none/release/property_token.wasm");
+
 fn err(e: Error) -> soroban_sdk::Error {
     soroban_sdk::Error::from_contract_error(e as u32)
 }
@@ -214,13 +219,14 @@ fn version_returns_crate_version() {
 #[test]
 fn admin_can_upgrade_contract() {
     let s = setup();
-    let new_wasm_hash = s.env.deployer().upload_contract_wasm(PropertyTokenWasm);
+    let new_wasm_hash = s.env.deployer().upload_contract_wasm(PROPERTY_TOKEN_WASM);
     s.client.upgrade(&new_wasm_hash);
     // Contract remains callable after the in-place upgrade.
     assert_eq!(s.client.version(), VERSION);
 }
 
 #[test]
+#[should_panic]
 fn non_admin_upgrade_fails() {
     let env = Env::default();
     let admin = Address::generate(&env);
@@ -235,7 +241,7 @@ fn non_admin_upgrade_fails() {
         ),
     );
     let client = PropertyTokenClient::new(&env, &id);
-    let new_wasm_hash = env.deployer().upload_contract_wasm(PropertyTokenWasm);
+    let new_wasm_hash = env.deployer().upload_contract_wasm(PROPERTY_TOKEN_WASM);
     // No mocked auths: the admin has not signed, so this must panic.
     client.upgrade(&new_wasm_hash);
 }
