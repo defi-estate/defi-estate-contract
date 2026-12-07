@@ -528,8 +528,9 @@ fn transfer_at_holder_limit_succeeds() {
     let s = setup();
     let alice = investor(&s);
     let bob = investor(&s);
-    s.client.set_max_per_holder(&Some(100));
     s.client.mint(&alice, &200);
+    // The cap is set after minting, so alice may already hold more than it.
+    s.client.set_max_per_holder(&Some(100));
     s.client.transfer(&alice, &bob, &100);
     assert_eq!(s.client.balance(&bob), 100);
 }
@@ -539,9 +540,9 @@ fn transfer_over_holder_limit_fails() {
     let s = setup();
     let alice = investor(&s);
     let bob = investor(&s);
-    s.client.set_max_per_holder(&Some(100));
     s.client.mint(&alice, &200);
     s.client.mint(&bob, &50);
+    s.client.set_max_per_holder(&Some(100));
     assert_eq!(
         s.client.try_transfer(&alice, &bob, &51),
         Err(Ok(err(Error::HolderLimitExceeded)))
