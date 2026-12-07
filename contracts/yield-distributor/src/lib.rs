@@ -49,11 +49,11 @@ impl YieldDistributor {
         s.set(&DataKey::Admin, &admin);
         s.set(&DataKey::PayoutToken, &payout_token);
         s.set(&DataKey::ShareToken, &share_token);
-        s.set(&DataKey::ClaimWindowSecs, &claim_window_secs);
         s.set(&DataKey::Round, &0u32);
         s.set(&DataKey::TotalDistributed, &0i128);
         s.set(&DataKey::TotalClaimed, &0i128);
         s.set(&DataKey::TotalReclaimed, &0i128);
+        storage::set_claim_window_secs(&env, claim_window_secs);
     }
 
     /// Credits each holder with their allocation and pulls the total from the admin.
