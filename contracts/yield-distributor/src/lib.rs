@@ -154,7 +154,7 @@ impl YieldDistributor {
     /// until the proposed account calls `accept_admin`.
     pub fn propose_admin(env: Env, new_admin: Address) {
         storage::admin(&env).require_auth();
-        env.storage().instance().set(&DataKey::PendingAdmin, &new_admin);
+        storage::set_pending_admin(&env, &new_admin);
         events::admin_proposed(&env, new_admin);
     }
 
@@ -171,7 +171,7 @@ impl YieldDistributor {
     /// Cancels a pending admin proposal. Only the current admin may do this.
     pub fn cancel_admin_proposal(env: Env) {
         storage::admin(&env).require_auth();
-        env.storage().instance().remove(&DataKey::PendingAdmin);
+        storage::clear_pending_admin(&env);
     }
 
     /// Extends the TTL of the instance and of each account's claimable entry.
@@ -235,7 +235,7 @@ impl YieldDistributor {
     }
 
     pub fn pending_admin(env: Env) -> Option<Address> {
-        env.storage().instance().get(&DataKey::PendingAdmin)
+        storage::pending_admin(&env)
     }
 }
 
