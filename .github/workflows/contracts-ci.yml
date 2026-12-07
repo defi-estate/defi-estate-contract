@@ -45,7 +45,7 @@ jobs:
           path: target/wasm32v1-none/release/*.wasm
       - name: Install Stellar CLI
         run: |
-          cargo install --locked stellar-cli --features opt
+          cargo install --locked stellar-cli
           stellar --version
       - name: Generate TypeScript bindings
         run: |
