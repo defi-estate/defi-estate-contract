@@ -32,6 +32,11 @@ FACTORY_ID="$(jq -r '.factory // empty' "$DEPLOYMENTS_FILE" 2>/dev/null || true)
 if [ -z "$FACTORY_ID" ]; then
   FACTORY_ID="$(stellar contract deploy --wasm "$WASM_DIR/property_factory.wasm" --source "$SOURCE" --network "$NETWORK" -- \
     --admin "$ADMIN" --token_wasm_hash "$TOKEN_HASH" --distributor_wasm_hash "$DISTRIBUTOR_HASH")"
+elif [ "$(stellar contract invoke --id "$FACTORY_ID" --source "$SOURCE" --network "$NETWORK" -- token_wasm_hash | tr -d '"')" != "$TOKEN_HASH" ] ||
+  [ "$(stellar contract invoke --id "$FACTORY_ID" --source "$SOURCE" --network "$NETWORK" -- distributor_wasm_hash | tr -d '"')" != "$DISTRIBUTOR_HASH" ]; then
+  # Reusing an existing factory: point it at the freshly built child contracts.
+  stellar contract invoke --id "$FACTORY_ID" --source "$SOURCE" --network "$NETWORK" -- \
+    set_wasm_hashes --token_wasm_hash "$TOKEN_HASH" --distributor_wasm_hash "$DISTRIBUTOR_HASH" >/dev/null
 fi
 
 # Deploy the property's token and distributor through the factory in one call.
