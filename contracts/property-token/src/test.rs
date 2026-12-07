@@ -688,3 +688,22 @@ fn recover_requires_admin_auth() {
     // No mocked auths: the admin has not signed, so this must panic.
     client.recover(&Address::generate(&env), &Address::generate(&env), &1);
 }
+
+#[test]
+fn cancel_admin_proposal_emits_event() {
+    use soroban_sdk::testutils::Events as _;
+    let s = setup();
+    s.client.propose_admin(&Address::generate(&s.env));
+    s.client.cancel_admin_proposal();
+    let events = s.env.events().all();
+    assert_eq!(events.events().len(), 1);
+}
+
+#[test]
+fn accept_admin_without_proposal_fails() {
+    let s = setup();
+    assert_eq!(
+        s.client.try_accept_admin(),
+        Err(Ok(err(Error::NoPendingAdmin)))
+    );
+}

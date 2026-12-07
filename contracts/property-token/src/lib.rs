@@ -155,6 +155,7 @@ impl PropertyToken {
     pub fn cancel_admin_proposal(env: Env) {
         storage::admin(&env).require_auth();
         storage::clear_pending_admin(&env);
+        events::admin_proposal_cancelled(&env);
     }
 
     /// Replaces the contract code in place. Admin only.
