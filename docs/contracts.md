@@ -125,18 +125,21 @@ The backend should call `bump` from a scheduled job:
 
 ## property-factory
 
-Deploys a `property-token` and a `yield-distributor` for a property in a single call and keeps a registry of every property it created. The wasm hashes of both child contracts are stored at construction time and used with `env.deployer().with_current_contract(salt)`.
+Deploys a `property-token` and a `yield-distributor` for a property in a single call and keeps a registry of every property it created. The wasm hashes of both child contracts are stored at construction time and used with `env.deployer().with_current_contract(salt).deploy_v2(hash, constructor_args)`.
 
-| Function                                                                                                        | Auth     | Notes                                                                                  |
-| --------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------- |
-| `__constructor(admin, token_wasm_hash, distributor_wasm_hash)`                                                  | deployer | stores the admin and the uploaded wasm hashes of both child contracts                  |
-| `create_property(property_id, name, symbol, max_supply, payout_token)`                                          | admin    | deploys both child contracts and returns `(token_address, distributor_address)`        |
-| `get_property(property_id)`                                                                                     | none     | returns `Option<PropertyEntry>`                                                        |
-| `list_properties(start, limit)`                                                                                 | none     | paginated registry view, returns `Vec<PropertyEntry>`                                  |
-| `admin`, `token_wasm_hash`, `distributor_wasm_hash`, `property_count`                                           | none     | views                                                                                  |
-| `version`                                                                                                       | none     | crate version constant                                                                 |
+| Function                                                                                                        | Auth      | Notes                                                                                  |
+| --------------------------------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------- |
+| `__constructor(admin, token_wasm_hash, distributor_wasm_hash)`                                                  | deployer  | stores the admin and the uploaded wasm hashes of both child contracts                  |
+| `create_property(property_id, name, symbol, max_supply, payout_token, claim_window_secs)`                       | admin     | deploys both child contracts and returns `(token_address, distributor_address)`        |
+| `set_wasm_hashes(token_wasm_hash, distributor_wasm_hash)`                                                       | admin     | used for properties created afterwards; existing ones are unaffected                   |
+| `propose_admin(new_admin)` / `accept_admin()` / `cancel_admin_proposal()`                                       | admin / new admin / admin | two-step admin transfer                                                |
+| `upgrade(new_wasm_hash)`                                                                                        | admin     | in-place wasm upgrade of the factory                                                   |
+| `get_property(property_id)`                                                                                     | none      | returns `Option<PropertyEntry>`                                                        |
+| `list_properties(start, limit)`                                                                                 | none      | paginated registry view, `limit` at most `MAX_PAGE_SIZE` (50)                          |
+| `admin`, `pending_admin`, `token_wasm_hash`, `distributor_wasm_hash`, `property_count`                          | none      | views                                                                                  |
+| `version`                                                                                                       | none      | contract version constant                                                              |
 
-`create_property` salts the deployer with the `property_id`, so creating the same `property_id` twice fails. The token is deployed with `__constructor(admin, property_id, name, symbol, max_supply)` and the distributor with `__constructor(admin, payout_token, token_address)`; both child contracts use the factory admin as their admin.
+`create_property` derives each child's deployer salt from `sha256(xdr(property_id) || suffix)`, so addresses are deterministic and creating the same `property_id` twice fails with `PropertyExists`. The token is deployed with `__constructor(admin, property_id, name, symbol, max_supply)` and the distributor with `__constructor(admin, payout_token, token_address, claim_window_secs)`; both child contracts use the factory admin as their admin. Changing the factory admin later does not change the admin of properties already created.
 
 ### Registry entry
 
@@ -152,33 +155,33 @@ pub struct PropertyEntry {
 }
 ```
 
-`list_properties(start, limit)` returns up to `limit` entries starting at index `start` (0-based, in creation order); an out-of-range `start` returns an empty vector.
+`list_properties(start, limit)` returns up to `limit` entries starting at index `start` (0-based, in creation order); an out-of-range `start` returns an empty vector. Each property's id is stored under its own `PropertyIdAt(index)` key, so the cost of creating or listing a property does not grow with the size of the registry.
 
 ### Events
 
-`create_property` emits a `PropertyCreated` event carrying the `property_id`, the token address and the distributor address.
+`PropertyCreated { property_id (topic), token, distributor }`, `WasmHashesUpdated`, `AdminProposed`, `AdminChanged`, `AdminProposalCancelled`, `Upgraded`.
 
-Errors: `AlreadyInitialized`, `PropertyAlreadyExists`, `InvalidAmount`, `InvalidLimit`.
+Errors (code): `PropertyExists` (1), `InvalidAmount` (2), `InvalidLimit` (3), `InvalidMetadata` (4), `NoPendingAdmin` (5).
 
 ## Build, test, deploy
 
 ```bash
+cargo build --target wasm32v1-none --release   # first: tests load the built wasm
 cargo test
 cargo clippy --all-targets -- -D warnings
-stellar contract build            # targets wasm32v1-none
 
 # with a funded identity:
 stellar keys generate --global admin --network testnet --fund
-scripts/deploy-contracts.sh admin <property-uuid> "Lekki Garden Shares" LKGS 10000 <usdc-sac-id> testnet
+scripts/deploy-contracts.sh admin <property-uuid> "Lekki Garden Shares" LKGS 10000 <usdc-sac-id> testnet [claim-window-secs]
 ```
 
-`scripts/deploy-contracts.sh` uploads the `property_token.wasm` and `yield_distributor.wasm` hashes, deploys the `property-factory` with those hashes, then calls `create_property` on the factory. It prints the factory ID plus the token and distributor addresses returned by the call.
+`scripts/deploy-contracts.sh` uploads the `property_token.wasm` and `yield_distributor.wasm` hashes and deploys the `property-factory` with those hashes (or, if `deployments/<network>.json` already names a factory, points it at the new hashes with `set_wasm_hashes`). It then calls `create_property` and prints the factory ID plus the token and distributor addresses returned by the call. The claim window defaults to one year.
 
 Then record the IDs in `deployments/testnet.json` and copy them into `src/shared/contracts/contracts.testnet.json` in both [defi-estate-frontend](https://github.com/defi-estate/defi-estate-frontend) and [defi-estate-backend](https://github.com/defi-estate/defi-estate-backend).
 
 ## Upgrading a deployed contract
 
-Both contracts expose an admin-gated `upgrade(new_wasm_hash)` that calls `update_current_contract_wasm`, so a bug fix ships without migrating holders to a new contract ID. Storage (balances, whitelist, allocations, claims) is preserved.
+All three contracts expose an admin-gated `upgrade(new_wasm_hash)` that calls `update_current_contract_wasm`, so a bug fix ships without migrating holders to a new contract ID. Storage (balances, whitelist, allocations, claims) is preserved.
 
 1. Build the new wasm:
 
