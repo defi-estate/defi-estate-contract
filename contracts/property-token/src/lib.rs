@@ -139,7 +139,7 @@ impl PropertyToken {
 
     pub fn propose_admin(env: Env, new_admin: Address) {
         storage::admin(&env).require_auth();
-        env.storage().instance().set(&DataKey::PendingAdmin, &new_admin);
+        storage::set_pending_admin(&env, &new_admin);
         events::admin_proposed(&env, new_admin);
     }
 
@@ -148,13 +148,13 @@ impl PropertyToken {
             .unwrap_or_else(|| panic_with_error!(&env, Error::NoPendingAdmin));
         pending.require_auth();
         env.storage().instance().set(&DataKey::Admin, &pending);
-        env.storage().instance().remove(&DataKey::PendingAdmin);
+        storage::clear_pending_admin(&env);
         events::admin_changed(&env, pending);
     }
 
     pub fn cancel_admin_proposal(env: Env) {
         storage::admin(&env).require_auth();
-        env.storage().instance().remove(&DataKey::PendingAdmin);
+        storage::clear_pending_admin(&env);
     }
 
     /// Replaces the contract code in place. Admin only.
