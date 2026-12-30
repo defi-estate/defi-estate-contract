@@ -165,3 +165,8 @@ Never commit secret keys or seed phrases. Report vulnerabilities privately to th
 
 - [defi-estate-frontend](https://github.com/defi-estate/defi-estate-frontend): Next.js webapp for investors
 - [defi-estate-backend](https://github.com/defi-estate/defi-estate-backend): Elysia API that holds the admin key and signs whitelist, mint and distribute calls
+
+
+## License
+
+[Apache-2.0](LICENSE)
