@@ -44,10 +44,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32v1-none
+
+      # Same pinned release as contracts-ci.yml.
       - name: Install Stellar CLI
+        env:
+          STELLAR_CLI_VERSION: 30.0.1
         run: |
-          curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | bash
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            | tar -xz -C "$HOME/.local/bin" stellar
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Install jq
         run: sudo apt-get update && sudo apt-get install -y jq
@@ -61,8 +70,10 @@ jobs:
 
       - name: Deploy contracts
         run: |
-          chmod +x scripts/deploy-contracts.sh
-          ./scripts/deploy-contracts.sh
+          # `keys add` reads the secret from STELLAR_SECRET_KEY.
+          stellar keys add deployer --secret-key
+          chmod +x scripts/*.sh
+          ./scripts/deploy-contracts.sh deployer "$PROPERTY_ID" "$NAME" "$SYMBOL" "$MAX_SHARES" "$PAYOUT_TOKEN" "$NETWORK"
 
       - name: Create pull request
         uses: peter-evans/create-pull-request@v6
