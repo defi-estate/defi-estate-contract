@@ -32,7 +32,6 @@ ignore = [
     # review date by which it must be re-evaluated.
     { id = "RUSTSEC-2024-0436", reason = "paste is an unmaintained proc-macro used at build time by soroban-env-host; review by 2027-03-01" },
     { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 via k256 in soroban-env-host, native test builds only; review by 2027-03-01" },
-    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4 AVX-512 backend via soroban-env-host, native test builds only and the backend is not enabled; review by 2027-03-01" },
 ]
 
 # ---------------------------------------------------------------------------
