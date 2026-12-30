@@ -89,6 +89,25 @@ cargo build --target wasm32v1-none --release
 cargo llvm-cov --workspace --summary-only
 ```
 
+## Live on testnet
+
+Deployed on Stellar **testnet** with demo properties. No real assets are involved, and payouts use testnet XLM. All IDs are in [`deployments/testnet.json`](deployments/testnet.json).
+
+| Contract | Testnet ID |
+| --- | --- |
+| Factory | [`CDTM…VEKH`](https://stellar.expert/explorer/testnet/contract/CDTMPQLN2UB2F3DBRBLQACTUBRKPS52SCQTZXDVC2XI2DA3AYBCGVEKH) |
+| Sunset Apartments token | [`CAZ6…BAIP`](https://stellar.expert/explorer/testnet/contract/CAZ6AXA22KQT56OM2H4CS53UGYA53UY5AZZK6WP3BHYCYXTLMKKIBAIP) |
+| Sunset Apartments distributor | [`CBSY…6YO6`](https://stellar.expert/explorer/testnet/contract/CBSY3QJQPYCGBKA7YF4XQXEVJ47D24Q6BJXOF7DYXANRABQG7E3N6YO6) |
+
+The whole flow, run once against that deployment by the maintainers' demo accounts:
+
+1. [Whitelist the investor](https://stellar.expert/explorer/testnet/tx/88f30ae4c9b0aeb25d4261e85a03cfea0712ffa3d0cfc60d3f0c3f40d55191e9)
+2. [Mint 6,500 of 10,000 shares](https://stellar.expert/explorer/testnet/tx/7c5255919417a81e53ce192512db46b04123982ae6e6b71ad98dcfe8a71de15d)
+3. [Distribute 25 XLM of yield](https://stellar.expert/explorer/testnet/tx/82e2f2be9b3b7dbe9ec8ee14a3841e696b63a03b02da3ed5d92eda4cf17b9182)
+4. [Claim it as the investor](https://stellar.expert/explorer/testnet/tx/46ddd0a88736fc981e3110744526933bc6834197483d957efce145d855e02070)
+
+The contracts have not been audited. Do not use them with real funds.
+
 ## Deploy
 
 ```bash

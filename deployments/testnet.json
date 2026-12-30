@@ -2,5 +2,19 @@
   "network": "testnet",
   "rpcUrl": "https://soroban-testnet.stellar.org",
   "networkPassphrase": "Test SDF Network ; September 2015",
-  "contracts": {}
+  "contracts": {
+    "sunset-apartments": {
+      "propertyToken": "CAZ6AXA22KQT56OM2H4CS53UGYA53UY5AZZK6WP3BHYCYXTLMKKIBAIP",
+      "yieldDistributor": "CBSY3QJQPYCGBKA7YF4XQXEVJ47D24Q6BJXOF7DYXANRABQG7E3N6YO6"
+    },
+    "harbor-offices": {
+      "propertyToken": "CBUVTY4SMYJ2HKUV5BNENXJVDTON2UMIOMSXHMOFPGCSRETO4VUHC3H3",
+      "yieldDistributor": "CAURMV4G3X3LKE32WJNVFM4IHUNKJAM66XWQ4UTFVQSMNVOLJPDCVFFO"
+    },
+    "riverside-lofts": {
+      "propertyToken": "CBLCMRO5Y7DLBTOOWHOJMBXYLJ7XH574YYMR33POEVTBHZBFG7ONTYFP",
+      "yieldDistributor": "CDZPAYCX4YIEAUODIUGQF3M4VGXVUCQD7G7M5ENFPZMN7S3WNDE4DNKX"
+    }
+  },
+  "factory": "CDTMPQLN2UB2F3DBRBLQACTUBRKPS52SCQTZXDVC2XI2DA3AYBCGVEKH"
 }
